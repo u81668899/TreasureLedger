@@ -66,6 +66,10 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     private readonly ConfigWindow configWindow;
     private readonly HistoryWindow historyWindow;
     private readonly AutoRollWindow autoRollWindow;
+    private readonly AutoExitWindow autoExitPage;
+    private readonly MobWindow mobPage;
+    private readonly TeleportWindow teleportPage;
+    private readonly DebugWindow debugPage;
     private readonly StatsWindow statsPage;
     private readonly TabbedWindow statsWindow;
     private readonly TabbedWindow cfgWindow;
@@ -185,6 +189,12 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         autoRollWindow = new AutoRollWindow(
             config, roller, catalog, SaveConfig, () => historyWindow.Invalidate(), treasureContext);
 
+        // 其余设置页先建好，稍后由标签栏统一平铺
+        autoExitPage = new AutoExitWindow(config, autoExiter, dutyExiter, vaultProbe, SaveConfig);
+        mobPage = new MobWindow(config, mobTracker, markerService, SaveConfig);
+        teleportPage = new TeleportWindow(config, teleportConfirm, treasureParty, SaveConfig);
+        debugPage = new DebugWindow(addonDumper, commandExecutor, dutyExiter);
+
         // ── 统计窗口（/tl）──
         // 只读看板：本次统计 / 掉落明细 / 长期统计
         // openSettings 用 lambda 延迟取 cfgWindow —— 此刻它还没构造，
@@ -198,16 +208,31 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
             () => OpenConfigFromStats());
 
         statsWindow = new TabbedWindow("挖宝会计 · 统计###tl-stats", new Vector2(820, 560), new Vector2(360, 240));
-        statsWindow.Add("统计总览", statsPage);
+
+        // 统计窗口也是一排到底：总览 / 明细 / 历史
+        statsWindow.Add("统计总览", () => statsPage.DrawSessionOnly());
+        statsWindow.Add("掉落明细", () => statsPage.DrawLootOnly());
+        statsWindow.Add("长期统计", () => historyWindow.Draw());
 
         // ── 设置窗口（/tlcfg）──
-        cfgWindow = new TabbedWindow("挖宝会计 · 设置###tl-cfg", new Vector2(900, 620), new Vector2(420, 280));
-        cfgWindow.Add("配置", configWindow);
-        cfgWindow.Add("自动投掷", autoRollWindow);
-        cfgWindow.Add("自动退出", new AutoExitWindow(config, autoExiter, dutyExiter, vaultProbe, SaveConfig));
-        cfgWindow.Add("小怪与标记", new MobWindow(config, mobTracker, markerService, SaveConfig));
-        cfgWindow.Add("传送", new TeleportWindow(config, teleportConfirm, treasureParty, SaveConfig));
-        cfgWindow.Add("调试", new DebugWindow(addonDumper, commandExecutor, dutyExiter));
+        // 一排标签平铺到底，不再「标签里套标签」。
+        // 之前是「配置/自动投掷/…」外层 + 「播报/物品/行为/维护」内层，
+        // 屏幕上下两排选择，下面那排长得像附属品，用户根本注意不到。
+        cfgWindow = new TabbedWindow("挖宝会计 · 设置###tl-cfg", new Vector2(900, 620), new Vector2(460, 320));
+
+        // 第一页「物品」——白名单制下它决定一切，放最前面
+        cfgWindow.Add("物品", () => configWindow.DrawItems());
+        cfgWindow.Add("播报", () => configWindow.DrawBroadcast());
+        cfgWindow.Add("行为", () => configWindow.DrawBehavior());
+        cfgWindow.Add("自动投掷", () => autoRollWindow.Draw());
+        cfgWindow.Add("自动退出", () => autoExitPage.Draw());
+        cfgWindow.Add("小怪标记", () => mobPage.Draw());
+        cfgWindow.Add("传送", () => teleportPage.Draw());
+        cfgWindow.Add("维护", () => configWindow.DrawMaintenance());
+        cfgWindow.Add("调试", () => debugPage.Draw());
+
+        // 「去物品页调整」按钮通过外层跳转
+        configWindow.OnRequestPage = page => cfgWindow.JumpTo(page);
 
         windowSystem.AddWindow(statsWindow);
         windowSystem.AddWindow(cfgWindow);

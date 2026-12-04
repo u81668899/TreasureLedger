@@ -61,67 +61,55 @@ public sealed class ConfigWindow
 
     }
 
+    /// <summary>
+    /// 旧的单页入口，保留兼容。
+    /// 现在设置页由外层 TabbedWindow 拆成四个标签，这里只画状态行。
+    /// </summary>
     public void DrawBody()
     {
-        DrawHeader();
-
-        if (!ImGui.BeginTabBar("tl-tabs")) return;
-
-        // 四个标签，按「用户实际会问的问题」分组，
-        // 而不是按代码模块分组。每页内部的区块顺序 =
-        // 常用在上、危险/调试在下。
-        // SetSelected 让「去物品页调整」按钮能真的跳过去。
-        var flags = goItemTabRequested ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
-
-        if (ImGui.BeginTabItem("播报")) { DrawBroadcast(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("物品", flags))
-        {
-            goItemTabRequested = false;
-            DrawItems();
-            ImGui.EndTabItem();
-        }
-        // 切到物品页后立刻复位，不然每次重绘都会强制选中这一页
-        if (goItemTabRequested) goItemTabRequested = false;
-
-        if (ImGui.BeginTabItem("行为")) { DrawBehavior(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("维护")) { DrawMaintenance(); ImGui.EndTabItem(); }
-
-        ImGui.EndTabBar();
+        DrawStatusLine();
+        DrawBroadcast();
     }
 
     /// <summary>打开统计面板的回调（由插件注入，可为空）。</summary>
     public Action? OpenStats { get; set; }
 
-    private void DrawHeader()
+    /// <summary>
+    /// 只画顶部状态摘要。
+    ///
+    /// 注意：这里**不开标签栏**。设置页的四个标签由外层 TabbedWindow 平铺，
+    /// 之前在这里再开一层「播报/物品/行为/维护」，屏幕上就出现上下两排选择，
+    /// 下面那排看起来像附属品，非常容易漏看。现在只保留一排。
+    /// </summary>
+    public void DrawStatusLine()
     {
-        // 右上角「统计面板」按钮：设置页也要能一键回统计
-        if (OpenStats is not null)
-        {
-            const string label = "统计面板";
-            var w = MathF.Max(ImGui.CalcTextSize(label).X + 20f, 84f);
-            var avail = ImGui.GetContentRegionAvail().X;
-            if (avail > w + 60f)
-                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - w);
-
-            if (UiKit.PrimaryButton($"{label}##open-stats", w))
-                OpenStats();
-
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("回到统计面板（也可输入 /tl）");
-        }
-
-        // 当前状态摘要，一行之内说完，不占垂直空间
+        // 当前状态摘要，一行说完，不占垂直空间
         var dg = tracker.CurrentDungeon;
         var zone = dg?.Name ?? "不在宝库";
         ImGui.TextColored(UiKit.TextMuted,
             $"{zone}　金币 {ledger.Gil:n0}　洞 {ledger.VaultCount}　图 {ledger.MapCount}　底 {ledger.BottomCount}");
     }
 
+    /// <summary>右上角「统计面板」按钮（由外层负责摆放，这里只要求一个入口）。</summary>
+    public bool DrawStatsButton()
+    {
+        if (OpenStats is null) return false;
+
+        const string label = "统计面板";
+        var w = MathF.Max(ImGui.CalcTextSize(label).X + 20f, 84f);
+
+        var clicked = UiKit.PrimaryButton($"{label}##open-stats", w);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("回到统计面板（也可输入 /tl）");
+
+        return clicked;
+    }
+
     // ══════════════════════════════════════════════
     // 播报：指令 + 频道 + 招募前缀
     // ══════════════════════════════════════════════
 
-    private void DrawBroadcast()
+    public void DrawBroadcast()
     {
         UiKit.SectionHeader("查询与重置指令", "在聊天栏输入，哪个频道发的就回哪个频道");
         UiKit.Hint("担心别人记不住，可以用正则一次性覆盖多种写法。");
@@ -230,7 +218,7 @@ public sealed class ConfigWindow
     // 行为：重置时机 + 掉落范围
     // ══════════════════════════════════════════════
 
-    private void DrawBehavior()
+    public void DrawBehavior()
     {
         UiKit.SectionHeader("自动重置");
         UiKit.Hint("开始新一趟时自动清零，省得每次都手动输入重置指令。");
@@ -260,21 +248,21 @@ public sealed class ConfigWindow
         ImGui.SameLine();
         if (ImGui.SmallButton("去物品页调整##golist"))
         {
-            // 只是提示位置，不强行切标签
-            goItemTabRequested = true;
+            // 标签栏在外层，只能通过回调让它跳过去
+            OnRequestPage?.Invoke("物品");
         }
 
         UiKit.EndSection(false);
     }
 
-    /// <summary>点了「去物品页」——由 DrawBody 在下一帧切过去。</summary>
-    private bool goItemTabRequested;
+    /// <summary>请求外层标签栏跳到某一页（由插件注入）。</summary>
+    public Action<string>? OnRequestPage { get; set; }
 
     // ══════════════════════════════════════════════
     // 维护：清历史 + 调试
     // ══════════════════════════════════════════════
 
-    private void DrawMaintenance()
+    public void DrawMaintenance()
     {
         UiKit.SectionHeader("历史数据");
         UiKit.Hint("长期统计是按月分卷存的。改了物品清单之后，旧记录里可能还留着"
@@ -404,7 +392,7 @@ public sealed class ConfigWindow
             purgeResult = $"已清理 {stats.Value.Partitions} 个分卷，移除 {stats.Value.Removed} 条物品记录";
     }
 
-    private void DrawItems()
+    public void DrawItems()
     {
         UiKit.SectionHeader("统计清单", "勾选的才统计，没勾的不进账本");
         UiKit.Hint("宝图里掉的材料、宠物、家具都不在清单里，本来就不会被统计。"

@@ -7,18 +7,30 @@ using Dalamud.Interface.Windowing;
 namespace TreasureLedger.UI;
 
 /// <summary>
-/// 标签页容器：把若干页面用标签页组织起来。
-/// 两个窗口（统计 / 设置）共用这一套。
+/// 标签页容器：一个窗口 = 一排标签，**只此一层**。
+///
+/// ══════════════════════════════════════════════════════════════
+/// 为什么不支持「页里再套标签」
+///
+/// 之前设置窗口是「配置 / 自动投掷 / …」一排标签，
+/// 点进「配置」之后里面又开了一排「播报 / 物品 / 行为 / 维护」。
+/// 结果屏幕上同时出现上下两排选择，下面那排长得像附属品，
+/// 用户根本不会注意到 —— 这是明确的 UI 反模式。
+///
+/// 现在只接受 Action：谁想加一页，就把画这一页的方法交上来，
+/// 全部平铺在同一排。页内的层级用 SectionHeader 表达，
+/// 不再用第二排标签。
+/// ══════════════════════════════════════════════════════════════
 /// </summary>
 public sealed class TabbedWindow : Window
 {
-    public interface IPage
-    {
-        string Title { get; }
-        void DrawPage();
-    }
+    private readonly List<(string Title, Action Draw)> pages = new();
 
-    private readonly List<IPage> pages = new();
+    /// <summary>当前选中的标签序号，供外部跳转用。</summary>
+    private int selected = 0;
+
+    /// <summary>下一帧要强制选中的标签，-1 表示不跳。</summary>
+    private int jumpTo = -1;
 
     public TabbedWindow(string windowName, Vector2 defaultSize, Vector2 minSize)
         : base(windowName)
@@ -39,72 +51,50 @@ public sealed class TabbedWindow : Window
         Flags = ImGuiWindowFlags.None;
     }
 
-    public void Add(string title, object page)
+    /// <summary>加一页。</summary>
+    public void Add(string title, Action draw) => pages.Add((title, draw));
+
+    /// <summary>按标题跳到某一页（找不到就忽略）。</summary>
+    public void JumpTo(string title)
     {
-        pages.Add(new PageWrapper(title, page));
+        for (var i = 0; i < pages.Count; i++)
+        {
+            if (!string.Equals(pages[i].Title, title, StringComparison.Ordinal)) continue;
+            jumpTo = i;
+            return;
+        }
     }
 
     public override void Draw()
     {
         if (pages.Count == 0) return;
 
-        if (!ImGui.BeginTabBar("tabs-" + WindowName)) return;
+        // 标签栏样式：稍微加高一点，让它在视觉上是「主入口」而不是附属品
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(14f, 6f));
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6f, 6f));
+
+        var barOpen = ImGui.BeginTabBar("tabs-" + WindowName);
+        ImGui.PopStyleVar(2);
+
+        if (!barOpen) return;
 
         for (var i = 0; i < pages.Count; i++)
         {
-            if (!ImGui.BeginTabItem(pages[i].Title)) continue;
-            pages[i].DrawPage();
+            // 需要跳转的那一页，本帧强制选中
+            var flags = i == jumpTo ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+
+            var open = ImGui.BeginTabItem(pages[i].Title, flags);
+
+            if (i == jumpTo) jumpTo = -1;
+
+            if (!open) continue;
+
+            selected = i;
+            ImGui.Spacing();
+            pages[i].Draw();
             ImGui.EndTabItem();
         }
 
         ImGui.EndTabBar();
-    }
-
-    /// <summary>把已有页面包装成 IPage。</summary>
-    private sealed class PageWrapper : IPage
-    {
-        private readonly object inner;
-
-        public PageWrapper(string title, object inner)
-        {
-            Title = title;
-            this.inner = inner;
-        }
-
-        public string Title { get; }
-
-        public void DrawPage()
-        {
-            switch (inner)
-            {
-                case StatsWindow s:
-                    s.Draw();
-                    break;
-                case HistoryWindow h:
-                    h.Draw();
-                    break;
-                case ConfigWindow c:
-                    c.DrawBody();
-                    break;
-                case AutoRollWindow a:
-                    a.Draw();
-                    break;
-                case DebugWindow d:
-                    d.Draw();
-                    break;
-                case MobWindow m:
-                    m.Draw();
-                    break;
-                case TeleportWindow t:
-                    t.Draw();
-                    break;
-                case AutoExitWindow ae:
-                    ae.Draw();
-                    break;
-                default:
-                    ImGui.TextDisabled("（未实现）");
-                    break;
-            }
-        }
     }
 }

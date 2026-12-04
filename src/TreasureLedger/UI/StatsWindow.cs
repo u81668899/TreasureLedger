@@ -59,20 +59,25 @@ public sealed class StatsWindow
         this.openSettings = openSettings;
     }
 
-    public void Draw()
+    /// <summary>
+    /// 统计窗口的页内容：总览 / 明细由外层标签栏平铺，这里不再自带标签。
+    /// </summary>
+    public void DrawSessionOnly()
     {
         DrawTopBar();
         ImGui.Separator();
-
-        if (!ImGui.BeginTabBar("tl-stats-tabs")) return;
-
-        if (ImGui.BeginTabItem("本次统计")) { DrawSession(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("掉落明细")) { DrawLoot(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("长期统计")) { historyProvider().Draw(); ImGui.EndTabItem(); }
-
-        ImGui.EndTabBar();
+        ImGui.Spacing();
+        DrawSession();
     }
 
+    /// <summary>掉落明细页（外层标签栏直接调用）。</summary>
+    public void DrawLootOnly()
+    {
+        DrawTopBar();
+        ImGui.Separator();
+        ImGui.Spacing();
+        DrawLoot();
+    }
     /// <summary>
     /// 顶部工具条：常驻的「设置」入口。
     ///
