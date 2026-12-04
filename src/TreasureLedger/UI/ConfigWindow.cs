@@ -76,8 +76,32 @@ public sealed class ConfigWindow
         ImGui.EndTabBar();
     }
 
+    /// <summary>打开统计面板的回调（由插件注入，可为空）。</summary>
+    public Action? OpenStats { get; set; }
+
     private void DrawHeader()
     {
+        // 右上角「统计」按钮：设置页也要能一键回统计，
+        // 否则改完设置想看结果又得记指令。
+        if (OpenStats is not null)
+        {
+            const string label = "📊 统计";
+            var w = MathF.Max(ImGui.CalcTextSize(label).X + 16f, 72f);
+            var avail = ImGui.GetContentRegionAvail().X;
+            if (avail > w + 40f)
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - w);
+
+            if (ImGui.Button($"{label}##open-stats", new Vector2(w, 0)))
+                OpenStats();
+
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("回到统计面板（也可输入 /tl）");
+
+            ImGui.SameLine();
+            ImGui.TextDisabled("/tl");
+            ImGui.NewLine();
+        }
+
         var dg = tracker.CurrentDungeon;
         ImGui.Text($"区域：{(dg?.Name ?? "不在宝库")}　TT={tracker.CurrentTerritory}");
         ImGui.Text($"金币 {ledger.Gil:n0}　图数 {ledger.MapCount}　洞数 {ledger.VaultCount}　底数 {ledger.BottomCount}");

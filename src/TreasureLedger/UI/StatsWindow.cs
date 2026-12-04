@@ -32,6 +32,9 @@ public sealed class StatsWindow
     private readonly TreasureContext? treasureContext;
     private readonly Func<string>? mobSummaryProvider;
 
+    /// <summary>打开设置面板的回调（由插件注入）。</summary>
+    private readonly Action? openSettings;
+
     public StatsWindow(
         Configuration config,
         SessionLedger ledger,
@@ -41,7 +44,8 @@ public sealed class StatsWindow
         Action<string> sendToChat,
         Func<HistoryWindow> historyProvider,
         TreasureContext? treasureContext = null,
-        Func<string>? mobSummaryProvider = null)
+        Func<string>? mobSummaryProvider = null,
+        Action? openSettings = null)
     {
         this.config = config;
         this.ledger = ledger;
@@ -52,10 +56,14 @@ public sealed class StatsWindow
         this.historyProvider = historyProvider;
         this.treasureContext = treasureContext;
         this.mobSummaryProvider = mobSummaryProvider;
+        this.openSettings = openSettings;
     }
 
     public void Draw()
     {
+        DrawTopBar();
+        ImGui.Separator();
+
         if (!ImGui.BeginTabBar("tl-stats-tabs")) return;
 
         if (ImGui.BeginTabItem("本次统计")) { DrawSession(); ImGui.EndTabItem(); }
@@ -63,6 +71,40 @@ public sealed class StatsWindow
         if (ImGui.BeginTabItem("长期统计")) { historyProvider().Draw(); ImGui.EndTabItem(); }
 
         ImGui.EndTabBar();
+    }
+
+    /// <summary>
+    /// 顶部工具条：常驻的「设置」入口。
+    ///
+    /// 为什么要有：/tlcfg 不是谁都记得住（尤其是隔几周才用一次的人），
+    /// 让人为了改个频道去查文档、或者去翻 /xlplugins 列表，都很不体面。
+    /// 所以把设置按钮固定摆在统计页右上角，按钮上直接写着指令，看两次就记住了。
+    /// </summary>
+    private void DrawTopBar()
+    {
+        var label = "⚙ 设置";
+        var cmdHint = "/tlcfg";
+
+        // 右对齐
+        var textWidth = ImGui.CalcTextSize(label).X;
+        var avail = ImGui.GetContentRegionAvail().X;
+        var buttonWidth = MathF.Max(textWidth + 16f, 72f);
+
+        if (avail > buttonWidth + 40f)
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - buttonWidth);
+
+        if (openSettings is not null)
+        {
+            if (ImGui.Button($"{label}##open-cfg", new Vector2(buttonWidth, 0)))
+                openSettings();
+
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"打开设置面板（也可输入 {cmdHint}）");
+        }
+
+        // 按钮旁边常驻指令提示，避免「必须记住」这件事
+        ImGui.SameLine();
+        ImGui.TextDisabled(cmdHint);
     }
 
     // ── 本次统计 ────────────────────────────────────

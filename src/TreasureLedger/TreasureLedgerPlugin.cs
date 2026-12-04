@@ -187,12 +187,15 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
         // ── 统计窗口（/tl）──
         // 只读看板：本次统计 / 掉落明细 / 长期统计
+        // openSettings 用 lambda 延迟取 cfgWindow —— 此刻它还没构造，
+        // 但按钮只会在用户点的时候才真正调用，那时字段早已赋值。
         statsPage = new StatsWindow(
             config, ledger, tracker, catalog,
             ResetLedger, s => sender.PrintLocal(s),
             () => historyWindow,
             treasureContext,
-            () => mobTracker.Record.Summary());
+            () => mobTracker.Record.Summary(),
+            () => OpenConfigFromStats());
 
         statsWindow = new TabbedWindow("挖宝会计 · 统计###tl-stats", new Vector2(820, 560), new Vector2(360, 240));
         statsWindow.Add("统计总览", statsPage);
@@ -208,6 +211,9 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
         windowSystem.AddWindow(statsWindow);
         windowSystem.AddWindow(cfgWindow);
+
+        // 设置页右上角「统计」按钮
+        configWindow.OpenStats = OpenStatsFromConfig;
 
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
 
@@ -288,6 +294,25 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     private void ToggleStats() => statsWindow.Toggle();
 
     private void ToggleConfig() => cfgWindow.Toggle();
+
+    /// <summary>
+    /// 从统计页跳设置：打开设置、顺手收起统计。
+    ///
+    /// 两个窗口同时糊在屏幕上既挡视线又要手动关，
+    /// 而且用户点「设置」的意图本来就是「离开这里去改点什么」。
+    /// </summary>
+    private void OpenConfigFromStats()
+    {
+        if (!cfgWindow.IsOpen) cfgWindow.IsOpen = true;
+        statsWindow.IsOpen = false;
+    }
+
+    /// <summary>从设置页跳统计：打开统计、收起设置。</summary>
+    private void OpenStatsFromConfig()
+    {
+        if (!statsWindow.IsOpen) statsWindow.IsOpen = true;
+        cfgWindow.IsOpen = false;
+    }
 
     private void SaveConfig() => config.Save(pluginInterface);
 
