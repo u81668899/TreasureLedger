@@ -71,14 +71,26 @@ public sealed class TeleportWindow
         if (confirm.Armed)
             ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), "自动确认：已启用");
         else
-            ImGui.TextDisabled("自动确认：未启用");
+            ImGui.TextColored(new Vector4(1f, 0.6f, 0.3f, 1f), "自动确认：未生效");
+
+        // 为什么没生效 —— 直接给结论，不让用户猜
+        if (confirm.ArmedReason.Length > 0)
+            ImGui.TextWrapped("　→ " + confirm.ArmedReason);
+
+        ImGui.TextDisabled($"累计监测到确认框 {confirm.SeenCount} 次");
 
         if (confirm.ConfirmCount > 0)
         {
             ImGui.TextDisabled($"已确认 {confirm.ConfirmCount} 次");
             if (confirm.LastPrompt.Length > 0)
-                ImGui.TextWrapped("最近：" + confirm.LastPrompt);
+                ImGui.TextWrapped("最近确认：" + confirm.LastPrompt);
         }
+
+        if (confirm.LastSeenPrompt.Length > 0)
+            ImGui.TextDisabled("最近确认框原文：" + confirm.LastSeenPrompt);
+
+        if (confirm.LastSkipReason.Length > 0)
+            ImGui.TextColored(new Vector4(1f, 0.6f, 0.3f, 1f), "最近未处理原因：" + confirm.LastSkipReason);
     }
 
     private void DrawSettings()
@@ -115,7 +127,7 @@ public sealed class TeleportWindow
             saveConfig();
         }
         ImGui.SameLine();
-        ImGui.TextDisabled("（需通过招募加入，且招募被判定为寻宝）");
+        ImGui.TextDisabled("（默认需判定为挖宝队伍才生效；不生效原因见上方状态）");
 
         var window = cfg.TreasureEvidenceMinutes;
         ImGui.SetNextItemWidth(140);
@@ -136,11 +148,25 @@ public sealed class TeleportWindow
             confirm.ForceYes();
 
         ImGui.SameLine();
+        if (ImGui.Button("识别当前确认框##tt3"))
+        {
+            var text = confirm.ProbeCurrentPrompt(out var matched);
+            lastProbe = text.Length == 0
+                ? "当前没有可见的确认框"
+                : $"原文：{text}\n判定：{(matched ? "是传送邀请，会自动点「是」" : "不是传送邀请，不会处理")}";
+        }
+
+        ImGui.SameLine();
         if (ImGui.Button("查看识别规则##tt2"))
             ImGui.OpenPopup("##teleportrules");
 
+        if (lastProbe.Length > 0)
+            ImGui.TextWrapped(lastProbe);
+
         DrawRulesPopup();
     }
+
+    private string lastProbe = string.Empty;
 
     private void DrawRulesPopup()
     {
@@ -148,11 +174,15 @@ public sealed class TeleportWindow
 
         ImGui.TextDisabled("识别为传送邀请的对话文本：");
         ImGui.Separator();
-        ImGui.Text("中文：收到…传送邀请 / 去往…的传送邀请 / 传送…接受");
-        ImGui.Text("日文：テレポ…受け / よろしい");
+        ImGui.Text("中文（实测）：要接受前往“多玛飞地”的传送邀请吗？");
+        ImGui.Text("判据：「传送邀请」四字相连即命中");
+        ImGui.Text("中文兜底：要接受…传送 / 前往…的传送");
+        ImGui.Text("日文：テレポ…申請 / 受け入れ");
         ImGui.Text("英文：accept…teleport / teleport…invitation");
         ImGui.Spacing();
         ImGui.TextDisabled("匹配到才会自动点「是」，其他确认框不动。");
+        ImGui.Spacing();
+        ImGui.TextDisabled("若一直不点，请点「识别当前确认框」看原文。");
 
         ImGui.EndPopup();
     }

@@ -74,6 +74,38 @@ public sealed class AutoRollConfig
     /// </summary>
     public string CustomSignature { get; set; } = string.Empty;
 
+    /// <summary>
+    /// 内置宝物库可投掷清单是否已合并过。
+    ///
+    /// 这个标记只用于「升级迁移」：老版本的用户名单里只有自己手动加的几件，
+    /// 宝库里真正会出的投掷物品（像风尚布、私语羊毛）根本没进名单，
+    /// 导致自动投掷对这些东西不生效。升上来时自动补齐一次，
+    /// 之后用户删掉哪件就是哪件，不再强行加回来。
+    /// </summary>
+    public int BuiltinRollMergedVersion { get; set; } = 0;
+
+    /// <summary>当前内置清单版本号。以后清单有增补就 +1，会再补一次。</summary>
+    public const int BuiltinRollCatalogVersion = 1;
+
+    /// <summary>
+    /// 把内置宝物库投掷清单合并进名单（只补缺失项，不改已有项）。
+    /// 返回补进来的件数。
+    /// </summary>
+    public int MergeBuiltinRollItems()
+    {
+        var added = 0;
+
+        foreach (var item in RollItemCatalog.All)
+        {
+            if (ItemPolicies.ContainsKey(item.ItemId)) continue;
+            ItemPolicies[item.ItemId] = RollPolicy.Default;
+            added++;
+        }
+
+        BuiltinRollMergedVersion = BuiltinRollCatalogVersion;
+        return added;
+    }
+
     /// <summary>解析某件物品该用哪个策略。</summary>
     public RollPolicy ResolvePolicy(uint itemId)
     {

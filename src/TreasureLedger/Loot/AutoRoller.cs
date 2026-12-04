@@ -220,6 +220,9 @@ public sealed unsafe class AutoRoller : IDisposable
         var visited = 0;
         foreach (var item in EnumerateRollable())
         {
+            // 顺带记一笔：这件东西在投掷队列里出现过
+            seenRollables[item.ItemId] = seenRollables.GetValueOrDefault(item.ItemId) + 1;
+
             if (issued.Contains((item.Index, item.ItemId))) continue;
 
             var policy = config.ResolvePolicy(item.ItemId);
@@ -279,4 +282,52 @@ public sealed unsafe class AutoRoller : IDisposable
         RolledCount = 0;
         LastAction = string.Empty;
     }
+
+    // ── 投掷记录学习 ────────────────────────────────
+
+    /// <summary>
+    /// 本次会话里见过的可投掷物品：ItemId → 见到次数。
+    ///
+    /// 为什么记这个：
+    /// 内置清单不可能穷举所有宝库版本的可投掷物品。
+    /// 与其等玩家去查 ID，不如把「实际出现过但不在名单里」的记下来，
+    /// 面板上一键补进名单。这是把「名单不全面」变成「点了就好」。
+    /// </summary>
+    private readonly Dictionary<uint, int> seenRollables = new();
+
+    /// <summary>最近一次扫描时发现的、尚未在名单里的物品。</summary>
+    public IReadOnlyList<(uint ItemId, int Count)> UnlistedSeen()
+    {
+        var list = new List<(uint, int)>();
+        foreach (var kv in seenRollables)
+            list.Add((kv.Key, kv.Value));
+
+        list.Sort((a, b) => b.Item2.CompareTo(a.Item2));
+        return list;
+    }
+
+    /// <summary>
+    /// 扫描当前投掷队列，把看到的物品记进 seenRollables。
+    /// 每次 RunOnce 都会顺带记一遍，不额外增加扫描开销。
+    /// </summary>
+    public void RecordSeen()
+    {
+        try
+        {
+            foreach (var item in EnumerateRollable())
+            {
+                var id = item.ItemId;
+                if (id == 0) continue;
+                seenRollables[id] = seenRollables.GetValueOrDefault(id) + 1;
+            }
+        }
+        catch
+        {
+            // 记录失败不影响投掷本身
+        }
+    }
+
+    public void ClearSeen() => seenRollables.Clear();
+
+    public int SeenKinds => seenRollables.Count;
 }

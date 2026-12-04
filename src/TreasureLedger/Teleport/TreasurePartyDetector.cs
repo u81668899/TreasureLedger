@@ -66,6 +66,20 @@ public sealed class TreasurePartyDetector
     private readonly IPluginLog log;
     private readonly IPartyList partyList;
 
+    /// <summary>
+    /// 当前是否正处在宝库副本里。
+    ///
+    /// 这个回调是「插件重载后判定的救命稻草」：
+    /// 硬证据靠事件累积，但插件重载 / 重新登录 / 换图时人可能已经在本里，
+    /// TerritoryChanged 不会再发一次，于是证据永远是空的 ——
+    /// 明明在挖宝，却被判成「没有挖宝证据」，传送确认、投掷全都失效。
+    /// 直接读当前 TerritoryType 是最强、最不依赖时机的一手证据。
+    /// </summary>
+    private Func<bool> inTreasureDungeon = () => false;
+
+    public void BindDungeonProbe(Func<bool> probe)
+        => inTreasureDungeon = probe ?? (() => false);
+
     /// <summary>招募简介里的挖宝特征（软证据）。</summary>
     private static readonly Regex TreasureDescRegex = new(
         @"((G|g)\d{1,2}|深绿|绿图|挖宝|宝物库)(( |:|：|/|、|\\|\.|。|`|·|，|,|-|—|；|;|　){0,3}\d{1,2}(张|个|)(图|t|T|)|[^0-9]*挖|)",
@@ -164,7 +178,16 @@ public sealed class TreasurePartyDetector
 
         var window = TimeSpan.FromMinutes(windowMinutes);
 
-        // 硬证据优先：真的打过挖宝怪 / 进过宝库
+        // ── 最优先：此刻就在宝库副本里 ──
+        // 这是一手事实，不依赖任何事件时机。
+        // 插件重载、重新登录、直接传到本里都不会漏。
+        try
+        {
+            if (inTreasureDungeon()) return true;
+        }
+        catch { }
+
+        // 硬证据：真的打过挖宝怪 / 进过宝库
         if (LastHardEvidence != DateTime.MinValue
             && DateTime.Now - LastHardEvidence <= window)
             return true;
@@ -182,6 +205,13 @@ public sealed class TreasurePartyDetector
         if (!InParty) return "不在小队中";
 
         var window = TimeSpan.FromMinutes(windowMinutes);
+
+        // 当前就在本里 —— 说得直白点，别让用户去找证据
+        try
+        {
+            if (inTreasureDungeon()) return "当前在宝库副本内";
+        }
+        catch { }
 
         if (LastHardEvidence != DateTime.MinValue
             && DateTime.Now - LastHardEvidence <= window)

@@ -187,6 +187,8 @@ public sealed class AutoRollWindow
     {
         ImGui.TextDisabled("物品名单：单独指定每件物品的投掷方式");
 
+        DrawBulkAdd(cfg);
+
         // 添加
         ImGui.SetNextItemWidth(200);
         ImGui.InputText("物品名或ID##rolladd", ref addItemInput, 96);
@@ -217,7 +219,7 @@ public sealed class AutoRollWindow
         // 名单表格
         if (cfg.ItemPolicies.Count == 0)
         {
-            ImGui.TextDisabled("名单为空。");
+            ImGui.TextDisabled("名单为空。可点上方「批量补充」一键补入内置清单。");
             return;
         }
 
@@ -270,6 +272,98 @@ public sealed class AutoRollWindow
             onDataChanged();
         }
     }
+
+    /// <summary>
+    /// 批量补充：内置清单 + 本次实际看到过的投掷物品。
+    /// 这两块是「名单不全面」的正解 —— 不用去查 ID，点一下就好。
+    /// </summary>
+    private void DrawBulkAdd(AutoRollConfig cfg)
+    {
+        if (ImGui.CollapsingHeader($"批量补充（内置 {RollItemCatalog.Count} 件）###bulkadd"))
+        {
+            ImGui.TextWrapped(
+                "投掷队列里出的是副本材料、宠物、家具，跟「统计」页的 68 件稀有产出不是一套清单。"
+                + "下面两个按钮把实际会 roll 的东西补进名单，补进来默认「跟默认策略」。"
+                + "补完后可以逐件改成需求/贪婪/放弃。");
+
+            ImGui.Spacing();
+
+            // ① 内置清单
+            var missingBuiltin = RollItemCatalog.All.Count(x => !cfg.ItemPolicies.ContainsKey(x.ItemId));
+            if (missingBuiltin > 0)
+            {
+                if (ImGui.Button($"补入内置可投掷清单（缺 {missingBuiltin} 件）##mergebuiltin"))
+                {
+                    var n = cfg.MergeBuiltinRollItems();
+                    saveConfig();
+                    onDataChanged();
+                    lastBulkMessage = $"已补入 {n} 件内置物品";
+                }
+            }
+            else
+            {
+                ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), "内置清单已全部在名单里");
+            }
+
+            // ② 本次实际看到的
+            var seen = roller.UnlistedSeen()
+                .Where(x => !cfg.ItemPolicies.ContainsKey(x.ItemId))
+                .ToList();
+
+            if (seen.Count > 0)
+            {
+                if (ImGui.Button($"补入本次见过的投掷物品（缺 {seen.Count} 种）##mergeseen"))
+                {
+                    var n = 0;
+                    foreach (var (id, _) in seen)
+                    {
+                        if (cfg.ItemPolicies.ContainsKey(id)) continue;
+                        cfg.ItemPolicies[id] = RollPolicy.Default;
+                        n++;
+                    }
+                    saveConfig();
+                    onDataChanged();
+                    lastBulkMessage = $"已补入 {n} 种本次见到的物品";
+                }
+
+                ImGui.SameLine();
+                ImGui.TextDisabled("（本次进宝库后自动累计）");
+            }
+            else if (roller.SeenKinds > 0)
+            {
+                ImGui.TextDisabled("本次见到的投掷物品都已在名单里");
+            }
+            else
+            {
+                ImGui.TextDisabled("本次还没见过投掷物品（进宝库或打宝图怪后自动累计）");
+            }
+
+            if (lastBulkMessage.Length > 0)
+                ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), lastBulkMessage);
+
+            // ③ 全部设为贪婪 / 全部移除，避免大表逐行点
+            ImGui.Spacing();
+            if (ImGui.Button("名单内全部设为「贪婪」##allgreed"))
+            {
+                foreach (var key in cfg.ItemPolicies.Keys.ToList())
+                    cfg.ItemPolicies[key] = RollPolicy.Greed;
+                saveConfig();
+                lastBulkMessage = "全部已设为贪婪";
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("清空名单##clearall"))
+            {
+                cfg.ItemPolicies.Clear();
+                saveConfig();
+                onDataChanged();
+                lastBulkMessage = "名单已清空";
+            }
+
+            ImGui.Spacing();
+        }
+    }
+
+    private string lastBulkMessage = string.Empty;
 
     /// <summary>策略下拉。返回 true 表示改了。</summary>
     private static bool DrawPolicyCombo(string label, string id, ref RollPolicy policy, bool allowDefault)

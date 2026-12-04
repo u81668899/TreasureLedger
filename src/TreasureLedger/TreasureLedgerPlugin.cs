@@ -107,6 +107,16 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         history = new HistoryStore(log);
         recruit = new RecruitTracker(log, partyFinder);
 
+        // 把内置宝物库可投掷清单合并一次（老版本名单里只有手动加的几件，
+        // 宝库实际会出的风尚布、私语羊毛等根本不在名单里，导致自动投掷不生效）
+        if (config.AutoRoll.BuiltinRollMergedVersion < Loot.AutoRollConfig.BuiltinRollCatalogVersion)
+        {
+            var added = config.AutoRoll.MergeBuiltinRollItems();
+            config.Save(pluginInterface);
+            log.Information("[TreasureLedger] 已补入内置可投掷物品 {N} 件（清单 v{V}）",
+                added, Loot.AutoRollConfig.BuiltinRollCatalogVersion);
+        }
+
         treasureContext = new TreasureContext(log);
         vaultProbe = new VaultProbe(log, objectTable);
         autoExiter = new AutoExiter(log, vaultProbe, msg => sender.SendTo(ReportChannel.Echo, config, msg));
@@ -125,6 +135,20 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         tracker = new DungeonTracker(clientState, log, ledger, config, ResetLedger);
         tracker.RunEnded += OnRunEnded;
         tracker.VaultEntered += dg => treasureParty.MarkHardEvidence("进入" + dg.Name);
+
+        // 绑一手事实：此刻是否真的在宝库副本里。
+        // 不靠事件，重载/重登/直接传本都不会漏判。
+        // 必须在 tracker 创建之后绑，否则闭包会捕到 null。
+        treasureParty.BindDungeonProbe(() => tracker.CurrentDungeon is not null);
+
+        // 重载时人可能已经在本里，TerritoryChanged 不会再发一次。
+        // 这里补记一次证据，避免「明明在挖宝却判成没有证据」。
+        if (tracker.CurrentDungeon is not null)
+        {
+            treasureParty.MarkHardEvidence("重载时已在" + tracker.CurrentDungeon.Name);
+            // 补记「进本」这一次洞数之外的状态：只补证据，不改统计口径
+            shrineWaymarksPlaced = false;
+        }
 
         capture = new LootCapture(chat, log, catalog);
         capture.LootReceived += OnLoot;
@@ -355,16 +379,41 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         }
     }
 
-    /// <summary>同步传送确认的启用状态。</summary>
+    /// <summary>同步传送确认的启用状态，并推进确认框处理。</summary>
     private void TickTeleport()
     {
         var cfg = config.Teleport;
 
+        // ── 先算开关状态，再 Tick ──
+        // 顺序必须是「先同步后处理」：这样本轮刚出现的确认框
+        // 用的就是本轮最新的开关状态，而不是上一轮的。
         var armed = cfg.EnableAutoConfirm;
-        if (armed && cfg.OnlyInTreasureParty)
-            armed = treasureParty.IsTreasureParty(cfg.TreasureEvidenceMinutes);
+        string reason;
+
+        if (!armed)
+        {
+            reason = "总开关已关闭";
+        }
+        else if (!cfg.OnlyInTreasureParty)
+        {
+            reason = "已启用（不限场景）";
+        }
+        else if (treasureParty.IsTreasureParty(cfg.TreasureEvidenceMinutes))
+        {
+            reason = "已启用（" + treasureParty.VerdictText(cfg.TreasureEvidenceMinutes) + "）";
+        }
+        else
+        {
+            armed = false;
+            reason = "已开启但被「只在挖宝队伍中生效」挡住：" +
+                     treasureParty.VerdictText(cfg.TreasureEvidenceMinutes);
+        }
 
         teleportConfirm.Armed = armed;
+        teleportConfirm.ArmedReason = reason;
+
+        // 再推进确认框读取与点击（未启用时不会丢框，启用后立刻补点）
+        teleportConfirm.Tick();
     }
 
     /// <summary>传送被自动确认后提醒。</summary>
