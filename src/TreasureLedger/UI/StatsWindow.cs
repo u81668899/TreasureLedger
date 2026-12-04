@@ -282,7 +282,8 @@ public sealed class StatsWindow
                     | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp
                     | ImGuiTableFlags.Sortable;
 
-        if (!ImGui.BeginTable("tl-loot", 5, flags, new Vector2(0, 0))) return;
+        // 固定高度，不用 (0,0) —— 那会吃掉剩余空间把标签栏挤出可视区
+        if (!ImGui.BeginTable("tl-loot", 5, flags, new Vector2(0, 360))) return;
 
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("物品", ImGuiTableColumnFlags.WidthStretch, 3f);

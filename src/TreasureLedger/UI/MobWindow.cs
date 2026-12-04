@@ -100,9 +100,16 @@ public sealed class MobWindow
 
     private void DrawCatalog()
     {
-        ImGui.TextDisabled("小怪名单（来自 Trigernometry XML）");
+        ImGui.TextColored(UiKit.TextMuted, "小怪名单（来自 Triggernometry XML）");
 
-        if (!ImGui.BeginChild("##moblist", new Vector2(0, 0), true)) return;
+        // ⚠️ 必须给固定高度，不能用 (0,0)。
+        //
+        // BeginChild(..., new Vector2(0,0)) 的语义是「占满剩余空间」，
+        // 它会把当前窗口的剩余高度整个吃掉 ——
+        // 而标签栏也在同一个窗口里，于是被顶出可视区，
+        // 用户看到的现象就是「点了标记与传送，其他标签不见了」。
+        // 给个固定高度，标签栏永远留着自己的位置。
+        if (!ImGui.BeginChild("##moblist", new Vector2(0, 180), true)) return;
 
         foreach (MobCategory cat in Enum.GetValues<MobCategory>())
         {

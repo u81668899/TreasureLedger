@@ -226,6 +226,10 @@ public sealed unsafe class AutoRoller : IDisposable
             if (issued.Contains((item.Index, item.ItemId))) continue;
 
             var policy = config.ResolvePolicy(item.ItemId);
+
+            // Default = 名单外 / 未指定 → 不接管，跳过
+            if (policy == RollPolicy.Default) continue;
+
             var choice = policy switch
             {
                 RollPolicy.Need => RollChoice.Need,

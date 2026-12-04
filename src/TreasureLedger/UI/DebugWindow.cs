@@ -83,7 +83,9 @@ public sealed class DebugWindow
 
         ImGui.Separator();
 
-        if (!ImGui.BeginChild("##dumpout", new Vector2(0, 0), true)) return;
+        // ⚠️ 固定高度，不用 (0,0)。
+        // (0,0) 会吃掉窗口剩余空间，把同一窗口里的标签栏顶出去。
+        if (!ImGui.BeginChild("##dumpout", new Vector2(0, 200), true)) return;
 
         if (dumpResult.Length == 0)
             ImGui.TextDisabled("点上面的按钮查看结果。");

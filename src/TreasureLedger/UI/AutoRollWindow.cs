@@ -133,93 +133,88 @@ public sealed class AutoRollWindow
     }
 
     /// <summary>
-    /// 投掷间隔：固定几档，不用滑块。
+    /// 投掷间隔：滑块，但**档位少**。
     ///
-    /// 滑块看着灵活，实际很难精确停在某个值上 ——
-    /// 用户想要「500ms」，滑半天只能停在 480/520，还得来回微调。
-    /// 这种参数本来也只有几个合理值，直接给按钮选。
+    /// 之前给了 100~2000 连续范围，滑不准；
+    /// 后来改成 4 个按钮，反而占地方。
+    /// 正解是「少档位的滑块」——拖动时自动吸附到最近的档位，
+    /// 既能一眼看出区间，又能精确停在某个值。
     /// </summary>
     private void DrawIntervalChoice(AutoRollConfig cfg)
     {
+        // 4 档：150 / 300 / 500 / 800，映射成 0..3 的滑块
+        int[] steps = { 150, 300, 500, 800 };
+        string[] labels = { "很快", "快", "标准", "慢" };
+
+        var idx = Array.IndexOf(steps, cfg.IntervalMs);
+        if (idx < 0)
+        {
+            // 配置里是别的值（老配置），找最接近的档
+            idx = 1;
+            var minDiff = int.MaxValue;
+            for (var i = 0; i < steps.Length; i++)
+            {
+                var d = Math.Abs(steps[i] - cfg.IntervalMs);
+                if (d >= minDiff) continue;
+                minDiff = d;
+                idx = i;
+            }
+        }
+
         ImGui.TextColored(UiKit.TextMuted, "投掷间隔");
         ImGui.SameLine();
 
-        var presets = new (int Ms, string Label)[]
+        ImGui.SetNextItemWidth(160);
+        if (ImGui.SliderInt("##interval", ref idx, 0, steps.Length - 1,
+                labels[idx]))
         {
-            (150, "很快"),
-            (300, "快"),
-            (500, "标准"),
-            (800, "慢"),
-        };
-
-        for (var i = 0; i < presets.Length; i++)
-        {
-            var (ms, label) = presets[i];
-            var selected = cfg.IntervalMs == ms;
-
-            if (selected) ImGui.PushStyleColor(ImGuiCol.Button, UiKit.Accent with { W = 0.45f });
-
-            if (ImGui.Button($"{label}##iv{ms}", new Vector2(64, 0)))
-            {
-                cfg.IntervalMs = ms;
-                saveConfig();
-            }
-
-            if (selected) ImGui.PopStyleColor();
-
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"{ms} 毫秒");
-
-            if (i < presets.Length - 1) ImGui.SameLine();
+            cfg.IntervalMs = steps[idx];
+            saveConfig();
         }
 
-        // 配置里是别的值（老配置 / 自定义过）时如实显示
-        var isPreset = presets.Any(x => x.Ms == cfg.IntervalMs);
-        if (!isPreset)
-        {
-            ImGui.SameLine();
-            ImGui.TextColored(UiKit.Warn, $"当前 {cfg.IntervalMs}ms");
-        }
+        ImGui.SameLine();
+        ImGui.TextColored(UiKit.TextMuted, $"{steps[idx]}ms");
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("两次投掷之间至少等这么久\n宝库人多时建议「标准」以上");
     }
 
     /// <summary>
-    /// 野外兜底窗口：固定几档。
-    /// 这个参数只在「不在宝图地图上、但刚打过宝图怪」时才有意义，
-    /// 精确到分钟没有价值，给几档就够。
+    /// 野外兜底窗口：少档位滑块。
+    /// 这个参数只在「不在宝图地图上、但刚打过宝图怪」时才起作用。
     /// </summary>
     private void DrawContextWindowChoice(AutoRollConfig cfg)
     {
+        int[] steps = { 15, 30, 60, 120 };
+        string[] labels = { "15分", "30分", "1小时", "2小时" };
+
+        var idx = Array.IndexOf(steps, cfg.TreasureContextMinutes);
+        if (idx < 0)
+        {
+            idx = 1;
+            var minDiff = int.MaxValue;
+            for (var i = 0; i < steps.Length; i++)
+            {
+                var d = Math.Abs(steps[i] - cfg.TreasureContextMinutes);
+                if (d >= minDiff) continue;
+                minDiff = d;
+                idx = i;
+            }
+        }
+
         ImGui.TextColored(UiKit.TextMuted, "野外兜底");
         ImGui.SameLine();
 
-        var presets = new (int Min, string Label)[]
+        ImGui.SetNextItemWidth(160);
+        if (ImGui.SliderInt("##ctxwindow", ref idx, 0, steps.Length - 1,
+                labels[idx]))
         {
-            (15, "15分"),
-            (30, "30分"),
-            (60, "1小时"),
-            (120, "2小时"),
-        };
-
-        for (var i = 0; i < presets.Length; i++)
-        {
-            var (min, label) = presets[i];
-            var selected = cfg.TreasureContextMinutes == min;
-
-            if (selected) ImGui.PushStyleColor(ImGuiCol.Button, UiKit.Accent with { W = 0.45f });
-
-            if (ImGui.Button($"{label}##cw{min}", new Vector2(64, 0)))
-            {
-                cfg.TreasureContextMinutes = min;
-                saveConfig();
-            }
-
-            if (selected) ImGui.PopStyleColor();
-
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("在野外打过宝图怪之后，这段时间内仍算挖宝场景");
-
-            if (i < presets.Length - 1) ImGui.SameLine();
+            cfg.TreasureContextMinutes = steps[idx];
+            saveConfig();
         }
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("在野外打过宝图怪之后，这段时间内仍算挖宝场景");
     }
 
     /// <summary>自定义特征码输入（游戏更新后自救用）。</summary>
@@ -355,17 +350,24 @@ public sealed class AutoRollWindow
     }
 
     /// <summary>
-    /// 批量补充：内置清单 + 本次实际看到过的投掷物品。
-    /// 这两块是「名单不全面」的正解 —— 不用去查 ID，点一下就好。
+    /// 批量补充：把宝库里实际会 roll 的东西补进名单。
+    ///
+    /// ⚠️ 注意这跟「统计清单」是两件完全不同的事：
+    ///   · 统计清单（另一个标签页）＝ 记账口径，只记值钱货
+    ///   · 这里的投掷名单 ＝ 自动 roll 的点名册，点名了才 roll
+    ///
+    /// 之前文案把两者混着说，容易误解成「加了很多不该统计的东西」。
+    /// 现在说清楚：这里加的只影响 roll，不影响记账。
     /// </summary>
     private void DrawBulkAdd(AutoRollConfig cfg)
     {
-        if (ImGui.CollapsingHeader($"批量补充（内置 {RollItemCatalog.Count} 件）###bulkadd"))
+        if (ImGui.CollapsingHeader($"批量补充投掷名单（内置 {RollItemCatalog.Count} 件）###bulkadd"))
         {
-            ImGui.TextWrapped(
-                "投掷队列里出的是副本材料、宠物、家具，跟「统计」页的 68 件稀有产出不是一套清单。"
-                + "下面两个按钮把实际会 roll 的东西补进名单，补进来默认「跟默认策略」。"
-                + "补完后可以逐件改成需求/贪婪/放弃。");
+            UiKit.Hint(
+                "这是「自动 roll 的点名册」，跟统计清单无关 —— "
+                + "加进来只影响 roll，不影响记账。\n"
+                + "只有点名了的物品才会自动投掷；没点名的完全不管，"
+                + "平时打本打怪不会被这个插件插手。");
 
             ImGui.Spacing();
 
@@ -373,17 +375,17 @@ public sealed class AutoRollWindow
             var missingBuiltin = RollItemCatalog.All.Count(x => !cfg.ItemPolicies.ContainsKey(x.ItemId));
             if (missingBuiltin > 0)
             {
-                if (ImGui.Button($"补入内置可投掷清单（缺 {missingBuiltin} 件）##mergebuiltin"))
+                if (ImGui.Button($"补入宝库常见投掷物品（缺 {missingBuiltin} 件）##mergebuiltin"))
                 {
                     var n = cfg.MergeBuiltinRollItems();
                     saveConfig();
                     onDataChanged();
-                    lastBulkMessage = $"已补入 {n} 件内置物品";
+                    lastBulkMessage = $"已补入 {n} 件（仅影响 roll，不影响统计）";
                 }
             }
             else
             {
-                ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), "内置清单已全部在名单里");
+                ImGui.TextColored(UiKit.Ok, "内置清单已全部在名单里");
             }
 
             // ② 本次实际看到的
@@ -393,7 +395,7 @@ public sealed class AutoRollWindow
 
             if (seen.Count > 0)
             {
-                if (ImGui.Button($"补入本次见过的投掷物品（缺 {seen.Count} 种）##mergeseen"))
+                if (ImGui.Button($"补入本次见过的（缺 {seen.Count} 种）##mergeseen"))
                 {
                     var n = 0;
                     foreach (var (id, _) in seen)
@@ -404,7 +406,7 @@ public sealed class AutoRollWindow
                     }
                     saveConfig();
                     onDataChanged();
-                    lastBulkMessage = $"已补入 {n} 种本次见到的物品";
+                    lastBulkMessage = $"已补入 {n} 种（仅影响 roll）";
                 }
 
                 ImGui.SameLine();
@@ -420,19 +422,32 @@ public sealed class AutoRollWindow
             }
 
             if (lastBulkMessage.Length > 0)
-                ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), lastBulkMessage);
+                ImGui.TextColored(UiKit.Ok, lastBulkMessage);
 
-            // ③ 全部设为贪婪 / 全部移除，避免大表逐行点
+            // ③ 批量操作
             ImGui.Spacing();
-            if (ImGui.Button("名单内全部设为「贪婪」##allgreed"))
+            if (ImGui.Button("全部设为「贪婪」##allgreed"))
             {
                 foreach (var key in cfg.ItemPolicies.Keys.ToList())
                     cfg.ItemPolicies[key] = RollPolicy.Greed;
                 saveConfig();
                 lastBulkMessage = "全部已设为贪婪";
             }
+
             ImGui.SameLine();
-            if (ImGui.Button("清空名单##clearall"))
+            // 只清内置项，保留用户自己加的 —— 避免手滑把辛苦挑的东西一起删了
+            var builtinCount = cfg.ItemPolicies.Keys.Count(RollItemCatalog.Contains);
+            if (ImGui.Button($"清除内置项（{builtinCount} 件）##clearbuiltin"))
+            {
+                foreach (var id in cfg.ItemPolicies.Keys.Where(RollItemCatalog.Contains).ToList())
+                    cfg.ItemPolicies.Remove(id);
+                saveConfig();
+                onDataChanged();
+                lastBulkMessage = $"已清除 {builtinCount} 件内置项";
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button("清空全部##clearall"))
             {
                 cfg.ItemPolicies.Clear();
                 saveConfig();
@@ -445,6 +460,7 @@ public sealed class AutoRollWindow
     }
 
     private string lastBulkMessage = string.Empty;
+
     private static bool DrawPolicyCombo(string label, string id, ref RollPolicy policy, bool allowDefault)
     {
         var options = allowDefault

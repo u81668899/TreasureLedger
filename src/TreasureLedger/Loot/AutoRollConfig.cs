@@ -100,7 +100,8 @@ public sealed class AutoRollConfig
     public int BuiltinRollMergedVersion { get; set; } = 0;
 
     /// <summary>当前内置清单版本号。以后清单有增补就 +1，会再补一次。</summary>
-    public const int BuiltinRollCatalogVersion = 1;
+    /// <summary>当前内置清单版本号，跟随 <see cref="RollItemCatalog.Version"/>。</summary>
+    public const int BuiltinRollCatalogVersion = RollItemCatalog.Version;
 
     /// <summary>
     /// 把内置宝物库投掷清单合并进名单（只补缺失项，不改已有项）。
@@ -121,19 +122,33 @@ public sealed class AutoRollConfig
         return added;
     }
 
-    /// <summary>解析某件物品该用哪个策略。</summary>
+    /// <summary>
+    /// 解析某件物品该用哪个策略。返回 <see cref="RollPolicy.Default"/> 表示「不接管」。
+    ///
+    /// ══════════════════════════════════════════════════════════
+    /// 关键语义：**只有明确点名要投的物品才投**
+    ///
+    /// 之前的实现是「名单外也走 DefaultPolicy」，
+    /// 于是打怪掉什么都会自动 roll —— 这违背了插件的定位：
+    /// 挖宝会计只在**宝库里 / 野外挖宝时**帮你点，
+    /// 平时打本打怪不该插手，那是别的插件（如 LazyLoot）的活。
+    ///
+    /// 所以现在的规则：
+    ///   ① 名单里有、且策略不是「跟默认」→ 用该策略
+    ///   ② 名单里有、策略是「跟默认」    → 用 DefaultPolicy
+    ///   ③ 名单里没有                    → 返回 Default（不接管）
+    ///
+    /// 这样「批量补充」补进来的物品才会真正生效，
+    /// 而没补进来的东西完全不受影响。
+    /// ══════════════════════════════════════════════════════════
+    /// </summary>
     public RollPolicy ResolvePolicy(uint itemId)
     {
-        // 显式指定的最高优先
-        if (ItemPolicies.TryGetValue(itemId, out var explicitPolicy)
-            && explicitPolicy != RollPolicy.Default)
-        {
-            return explicitPolicy;
-        }
+        if (!ItemPolicies.TryGetValue(itemId, out var policy))
+            return RollPolicy.Default;          // 名单外：不接管
 
-        // 名单内（但标了「跟默认」）→ 用默认策略；
-        // 名单外 → 也用默认策略。
-        // 也就是说「未单独指定」的一律走 DefaultPolicy，语义最简单。
-        return DefaultPolicy;
+        return policy == RollPolicy.Default
+            ? DefaultPolicy                     // 名单内标了「跟默认」
+            : policy;                           // 名单内显式指定
     }
 }
