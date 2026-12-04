@@ -16,6 +16,7 @@ public sealed class AutoRollWindow
     private readonly ItemCatalog catalog;
     private readonly Action saveConfig;
     private readonly Action onDataChanged;
+    private readonly Maps.TreasureContext? treasureContext;
 
     // 手动添加物品到名单
     private string addItemInput = string.Empty;
@@ -27,13 +28,15 @@ public sealed class AutoRollWindow
         AutoRoller roller,
         ItemCatalog catalog,
         Action saveConfig,
-        Action onDataChanged)
+        Action onDataChanged,
+        Maps.TreasureContext? treasureContext = null)
     {
         this.config = config;
         this.roller = roller;
         this.catalog = catalog;
         this.saveConfig = saveConfig;
         this.onDataChanged = onDataChanged;
+        this.treasureContext = treasureContext;
     }
 
     public void Draw()
@@ -94,17 +97,19 @@ public sealed class AutoRollWindow
             saveConfig();
         }
         ImGui.SameLine();
-        ImGui.TextDisabled("（宝库内 + 野外打宝图怪期间）");
+        ImGui.TextDisabled("（宝库内 + 野外宝图地图上 + 打怪后一段时间）");
+
+        DrawWildZoneInfo();
 
         var window = cfg.TreasureContextMinutes;
         ImGui.SetNextItemWidth(140);
-        if (ImGui.SliderInt("野外判定窗口(分)", ref window, 5, 120))
+        if (ImGui.SliderInt("兜底窗口(分)", ref window, 5, 120))
         {
             cfg.TreasureContextMinutes = window;
             saveConfig();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("在野外打过宝图怪之后，这段时间内仍算挖宝场景");
+            ImGui.SetTooltip("野外宝图地图判定不依赖这个窗口；\n它只是给「不在宝图地图上但刚打过宝图怪」的情况兜底");
 
         ImGui.SetNextItemWidth(140);
         var defaultPolicy = cfg.DefaultPolicy;
@@ -364,6 +369,60 @@ public sealed class AutoRollWindow
     }
 
     private string lastBulkMessage = string.Empty;
+
+    /// <summary>
+    /// 野外宝图地图判定说明 + 地图清单。
+    /// 判定用的是游戏 TreasureSpot 表，不是猜关键词，这里把依据摊开给人看。
+    /// </summary>
+    private void DrawWildZoneInfo()
+    {
+        var ctx = treasureContext;
+        if (ctx is null) return;
+
+        if (!ctx.WildZonesReady)
+        {
+            ImGui.TextColored(new Vector4(1f, 0.6f, 0.3f, 1f),
+                "野外宝图地图清单未加载，野外只能靠关键词兜底。");
+            return;
+        }
+
+        ImGui.TextDisabled($"野外宝图地图：{ctx.WildZoneCount} 张（源：游戏 TreasureSpot 表）");
+
+        if (!ImGui.TreeNode($"查看地图清单（{ctx.WildZoneCount} 张）##wildzones")) return;
+
+        ImGui.TextDisabled($"当前：TT={ctx.CurrentTerritory}　{(ctx.CurrentZoneName.Length > 0 ? ctx.CurrentZoneName : "—")}");
+        ImGui.Separator();
+
+        var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg
+                    | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp;
+
+        if (ImGui.BeginTable("tl-wildzones", 2, flags, new Vector2(0, 200)))
+        {
+            ImGui.TableSetupScrollFreeze(0, 1);
+            ImGui.TableSetupColumn("地图", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("TerritoryType", ImGuiTableColumnFlags.WidthFixed, 100);
+            ImGui.TableHeadersRow();
+
+            foreach (var (id, name) in ctx.WildZoneList)
+            {
+                ImGui.TableNextRow();
+
+                ImGui.TableNextColumn();
+                // 当前所在地高亮，一眼能看到「我现在算不算挖宝场景」
+                if (id == ctx.CurrentTerritory)
+                    ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), "→ " + name);
+                else
+                    ImGui.TextUnformatted(name);
+
+                ImGui.TableNextColumn();
+                ImGui.TextDisabled(id.ToString());
+            }
+
+            ImGui.EndTable();
+        }
+
+        ImGui.TreePop();
+    }
 
     /// <summary>策略下拉。返回 true 表示改了。</summary>
     private static bool DrawPolicyCombo(string label, string id, ref RollPolicy policy, bool allowDefault)

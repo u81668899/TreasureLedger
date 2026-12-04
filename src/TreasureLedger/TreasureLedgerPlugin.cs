@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Numerics;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -65,7 +66,14 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     private readonly ConfigWindow configWindow;
     private readonly HistoryWindow historyWindow;
     private readonly AutoRollWindow autoRollWindow;
-    private readonly MainWindow mainWindow;
+    private readonly StatsWindow statsPage;
+    private readonly TabbedWindow statsWindow;
+    private readonly TabbedWindow cfgWindow;
+    private readonly WildTreasureZones wildZones;
+
+    /// <summary>聊天指令：/tl 打开统计，/tlcfg 打开设置。</summary>
+    private const string ToggleStatsCommand = "/tl";
+    private const string ToggleConfigCommand = "/tlcfg";
 
     private DateTime lastPrune = DateTime.Now;
 
@@ -118,6 +126,9 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         }
 
         treasureContext = new TreasureContext(log);
+        // 野外宝图地图清单：用游戏 TreasureSpot 表反查，代替原来的关键词猜测
+        wildZones = new WildTreasureZones(log, data);
+        treasureContext.BindWildZones(wildZones);
         vaultProbe = new VaultProbe(log, objectTable);
         autoExiter = new AutoExiter(log, vaultProbe, msg => sender.SendTo(ReportChannel.Echo, config, msg));
         commandExecutor = new GameCommandExecutor(log, sigScanner);
@@ -163,7 +174,6 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         var rollReady = roller.Probe(config.AutoRoll.CustomSignature);
 
         historyWindow = new HistoryWindow(history, config);
-        mainWindow = new MainWindow();
         configWindow = new ConfigWindow(
             config, ledger, tracker, catalog,
             SaveConfig, ResetLedger, s => sender.PrintLocal(s),
@@ -173,20 +183,50 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
             t => recruit.Set(t));
 
         autoRollWindow = new AutoRollWindow(
-            config, roller, catalog, SaveConfig, () => historyWindow.Invalidate());
+            config, roller, catalog, SaveConfig, () => historyWindow.Invalidate(), treasureContext);
 
-        mainWindow.Add("配置", configWindow);
-        mainWindow.Add("自动投掷", autoRollWindow);
-        mainWindow.Add("自动退出", new AutoExitWindow(config, autoExiter, dutyExiter, vaultProbe, SaveConfig));
-        mainWindow.Add("小怪与标记", new MobWindow(config, mobTracker, markerService, SaveConfig));
-        mainWindow.Add("传送", new TeleportWindow(config, teleportConfirm, treasureParty, SaveConfig));
-        mainWindow.Add("调试", new DebugWindow(addonDumper, commandExecutor, dutyExiter));
-        mainWindow.Add("长期统计", historyWindow);
+        // ── 统计窗口（/tl）──
+        // 只读看板：本次统计 / 掉落明细 / 长期统计
+        statsPage = new StatsWindow(
+            config, ledger, tracker, catalog,
+            ResetLedger, s => sender.PrintLocal(s),
+            () => historyWindow,
+            treasureContext,
+            () => mobTracker.Record.Summary());
 
-        windowSystem.AddWindow(mainWindow);
+        statsWindow = new TabbedWindow("挖宝会计 · 统计###tl-stats", new Vector2(820, 560), new Vector2(360, 240));
+        statsWindow.Add("统计总览", statsPage);
+
+        // ── 设置窗口（/tlcfg）──
+        cfgWindow = new TabbedWindow("挖宝会计 · 设置###tl-cfg", new Vector2(900, 620), new Vector2(420, 280));
+        cfgWindow.Add("配置", configWindow);
+        cfgWindow.Add("自动投掷", autoRollWindow);
+        cfgWindow.Add("自动退出", new AutoExitWindow(config, autoExiter, dutyExiter, vaultProbe, SaveConfig));
+        cfgWindow.Add("小怪与标记", new MobWindow(config, mobTracker, markerService, SaveConfig));
+        cfgWindow.Add("传送", new TeleportWindow(config, teleportConfirm, treasureParty, SaveConfig));
+        cfgWindow.Add("调试", new DebugWindow(addonDumper, commandExecutor, dutyExiter));
+
+        windowSystem.AddWindow(statsWindow);
+        windowSystem.AddWindow(cfgWindow);
+
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
-        pluginInterface.UiBuilder.OpenConfigUi += ToggleMain;
-        pluginInterface.UiBuilder.OpenMainUi += ToggleMain;
+
+        // 图标点开 → 统计（默认入口，别一上来就怼设置页）
+        pluginInterface.UiBuilder.OpenConfigUi += ToggleConfig;
+        pluginInterface.UiBuilder.OpenMainUi += ToggleStats;
+
+        // /tl 与 /tlcfg
+        // HandlerDelegate 签名是 (command, args)，不能直接塞无参方法组
+        commands.AddHandler(ToggleStatsCommand, new Dalamud.Game.Command.CommandInfo((_, _) => ToggleStats())
+        {
+            HelpMessage = "打开挖宝统计面板",
+            ShowInHelp = true,
+        });
+        commands.AddHandler(ToggleConfigCommand, new Dalamud.Game.Command.CommandInfo((_, _) => ToggleConfig())
+        {
+            HelpMessage = "打开挖宝会计设置面板",
+            ShowInHelp = true,
+        });
 
         framework.Update += OnFrameworkUpdate;
 
@@ -194,13 +234,15 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         if (config.EnableLogProbe) probe.Start(chat);
 
         var ver = typeof(TreasureLedgerPlugin).Assembly.GetName().Version;
-        chat.Print($"[TreasureLedger] v{ver} 已加载　输入「{config.QueryCommand}」查询，「{config.ResetCommand}」重置");
+        chat.Print($"[TreasureLedger] v{ver} 已加载　/tl 统计　/tlcfg 设置");
+        chat.Print($"[TreasureLedger] 聊天查询「{config.QueryCommand}」　重置「{config.ResetCommand}」");
         var cmdReady = commandExecutor.TryInitialize();
 
 
         chat.Print($"[TreasureLedger] 原生命令执行：{(cmdReady ? "已就绪" : "未就绪")}");
 
         chat.Print($"[TreasureLedger] 自动投掷：{(rollReady ? "已就绪" : "未就绪：" + roller.UnavailableReason)}");
+        chat.Print($"[TreasureLedger] 野外宝图地图：{(wildZones.Ready ? $"已加载 {wildZones.ZoneCount} 张（{wildZones.SpotCount} 个挖掘点）" : "未加载：" + wildZones.Error)}");
         chat.Print($"[TreasureLedger] 历史目录：{history.HistoryDirectory}");
         log.Information("[TreasureLedger] 加载完成 v{Ver}，投掷就绪={Ready}", ver?.ToString() ?? "?", rollReady);
     }
@@ -208,8 +250,10 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     public void Dispose()
     {
         pluginInterface.UiBuilder.Draw -= windowSystem.Draw;
-        pluginInterface.UiBuilder.OpenConfigUi -= ToggleMain;
-        pluginInterface.UiBuilder.OpenMainUi -= ToggleMain;
+        pluginInterface.UiBuilder.OpenConfigUi -= ToggleConfig;
+        pluginInterface.UiBuilder.OpenMainUi -= ToggleStats;
+        commands.RemoveHandler(ToggleStatsCommand);
+        commands.RemoveHandler(ToggleConfigCommand);
         windowSystem.RemoveAllWindows();
 
         // 未结束的行程也要落盘
@@ -241,7 +285,9 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         log.Information("[TreasureLedger] 已卸载");
     }
 
-    private void ToggleMain() => mainWindow.Toggle();
+    private void ToggleStats() => statsWindow.Toggle();
+
+    private void ToggleConfig() => cfgWindow.Toggle();
 
     private void SaveConfig() => config.Save(pluginInterface);
 
@@ -461,6 +507,11 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
             // 进神殿自动放标点（每趟只放一次）
             TickShrineWaymarks();
 
+            // 当前地图同步给上下文判定。
+            // 必须无条件喂 —— 放在 TickAutoRoll 里的话，
+            // 自动投掷一关，统计面板显示的当前地图就会停在旧值。
+            treasureContext.CurrentTerritory = tracker.CurrentTerritory;
+
             // 传送自动确认的启用状态
             TickTeleport();
 
@@ -485,8 +536,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         var cfg = config.AutoRoll;
         if (!cfg.Enabled) return;
 
-        // 挖宝上下文：宝库副本内 或 野外最近有挖宝活动
-        // （野外打宝图看门怪时同样会有掉落要 roll）
+        // 挖宝上下文：宝库副本内 或 站在野外宝图地图上 或 最近有挖宝活动
         var inDungeon = tracker.CurrentDungeon is not null;
         if (cfg.OnlyInTreasureContext
             && !treasureContext.IsTreasureContext(inDungeon, cfg.TreasureContextMinutes))
