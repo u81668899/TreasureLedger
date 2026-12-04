@@ -111,8 +111,8 @@ public sealed class ConfigWindow
 
     public void DrawBroadcast()
     {
-        UiKit.SectionHeader("查询与重置指令", "在聊天栏输入，哪个频道发的就回哪个频道");
-        UiKit.Hint("担心别人记不住，可以用正则一次性覆盖多种写法。");
+        UiKit.BlockHeader("查询与重置指令", "聊天栏输入，哪个频道发的就回哪个频道");
+        UiKit.Hint("担心别人记不住，可以开正则一次性覆盖多种写法。");
 
         DrawCommandRow("查询", "##q",
             config.QueryCommand, v => config.QueryCommand = v,
@@ -122,9 +122,7 @@ public sealed class ConfigWindow
             config.ResetCommand, v => config.ResetCommand = v,
             config.ResetCommandIsRegex, v => config.ResetCommandIsRegex = v);
 
-        UiKit.EndSection();
-
-        UiKit.SectionHeader("发送频道");
+        UiKit.BlockHeader("发送频道");
 
         var preview = config.ChannelPreviewOnly;
         if (ImGui.Checkbox("仅本地预览，不真的发到频道", ref preview))
@@ -140,13 +138,9 @@ public sealed class ConfigWindow
             UiKit.Warning("已启用真实频道发送。先用小队频道试一次，确认正常再用于挖宝队。");
 
         ImGui.Spacing();
-
-        // 频道多选 + 通讯贝序号，放一起，不再另开一页
         DrawChannelsInline();
 
-        UiKit.EndSection();
-
-        UiKit.SectionHeader("招募内容", "会跟着统计一起播报");
+        UiKit.BlockHeader("招募内容", "会跟着统计一起播报");
         UiKit.Hint("打宝图前把招募贴进来，队伍信息一眼能看到，不用来回翻聊天记录。");
 
         var rc = recruitTextProvider();
@@ -157,8 +151,6 @@ public sealed class ConfigWindow
         ImGui.SameLine();
         if (ImGui.Button("清空##rc", new Vector2(80, 0)))
             setRecruit(string.Empty);
-
-        UiKit.EndSection(false);
     }
 
     /// <summary>
@@ -220,8 +212,8 @@ public sealed class ConfigWindow
 
     public void DrawBehavior()
     {
-        UiKit.SectionHeader("自动重置");
-        UiKit.Hint("开始新一趟时自动清零，省得每次都手动输入重置指令。");
+        UiKit.BlockHeader("自动重置", "开始新一趟时自动清零");
+        UiKit.Hint("省得每次都手动输入重置指令。");
 
         var join = config.ResetOnPartyJoin;
         if (ImGui.Checkbox("加入小队 / 开招募时自动重置", ref join))
@@ -230,29 +222,21 @@ public sealed class ConfigWindow
             saveConfig();
         }
 
-        UiKit.EndSection();
-
-        UiKit.SectionHeader("统计范围", "只统计「物品」页勾选的物品");
+        UiKit.BlockHeader("统计范围", "只统计「统计清单」页勾选的物品");
         UiKit.Hint("勾选状态决定一切：没勾的不进账本、不出现在播报里、"
-                   + "也不出现在长期统计里。清单外的掉落（宝图材料、宠物、家具）一概不记。");
-        UiKit.Hint("HQ 物品在任何情况下都不统计 —— 挖宝掉的 HQ 材料半成品没有记账意义。");
+                   + "也不出现在长期统计里。清单外的掉落（宝图材料、宠物、家具）一概不记。"
+                   + "HQ 物品在任何情况下都不统计。");
 
-        var enabled = ReportFormatter.EffectiveItems(config, catalog)
-            .Count(x => config.IsItemEnabled(x.ItemId));
-        var total = ReportFormatter.EffectiveItems(config, catalog).Count;
+        var items = ReportFormatter.EffectiveItems(config, catalog);
+        var enabled = items.Count(x => config.IsItemEnabled(x.ItemId));
 
         ImGui.Spacing();
-        UiKit.StatusRow("当前勾选：", $"{enabled} / {total} 件",
+        UiKit.StatusRow("当前勾选", $"{enabled} / {items.Count} 件",
             enabled > 0 ? UiKit.Ok : UiKit.Warn);
 
         ImGui.SameLine();
-        if (ImGui.SmallButton("去物品页调整##golist"))
-        {
-            // 标签栏在外层，只能通过回调让它跳过去
-            OnRequestPage?.Invoke("物品");
-        }
-
-        UiKit.EndSection(false);
+        if (ImGui.SmallButton("去统计清单调整##golist"))
+            OnRequestPage?.Invoke("统计清单");
     }
 
     /// <summary>请求外层标签栏跳到某一页（由插件注入）。</summary>
@@ -264,16 +248,16 @@ public sealed class ConfigWindow
 
     public void DrawMaintenance()
     {
-        UiKit.SectionHeader("历史数据");
-        UiKit.Hint("长期统计是按月分卷存的。改了物品清单之后，旧记录里可能还留着"
-                   + "现在不该统计的东西，点下面清理一次就对齐了。");
+        UiKit.BlockHeader("历史数据", "长期统计按月分卷存储");
+        UiKit.Hint("改了统计清单之后，旧记录里可能还留着现在不该统计的东西，"
+                   + "点下面清理一次就对齐了。");
 
         ImGui.Spacing();
-        if (UiKit.DangerButton("清理历史里不符合当前口径的", 240))
+        if (UiKit.DangerButton("清理历史里不符合当前口径的", 250))
             ImGui.OpenPopup("##confirm-purge");
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("按「物品」页的勾选状态判定，符合的一条不动");
+            ImGui.SetTooltip("按「统计清单」页的勾选状态判定，符合的一条不动");
 
         DrawHistoryPurgePopup();
 
@@ -283,9 +267,7 @@ public sealed class ConfigWindow
             ImGui.TextColored(UiKit.Ok, purgeResult);
         }
 
-        UiKit.EndSection();
-
-        UiKit.SectionHeader("调试");
+        UiKit.BlockHeader("日志与打印");
         UiKit.Hint("平时不用管，排查问题才用得上。");
 
         var print = config.PrintLootLocally;
@@ -301,8 +283,6 @@ public sealed class ConfigWindow
             config.EnableLogProbe = probe;
             saveConfig();
         }
-
-        UiKit.EndSection(false);
     }
 
     /// <summary>

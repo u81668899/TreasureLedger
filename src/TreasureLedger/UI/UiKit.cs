@@ -62,6 +62,49 @@ public static class UiKit
         ImGui.Spacing();
     }
 
+    /// <summary>
+    /// 一个标签内的大分区标题。
+    ///
+    /// 和 SectionHeader 的区别：这是「一页里第几块」的分界，
+    /// 比 SectionHeader 更重 —— 有整行底色，一眼能看出这里换了个主题。
+    /// 合并标签之后（把自动投掷和自动退出并成一页），靠它分段。
+    /// </summary>
+    public static void BlockHeader(string title, string? hint = null)
+    {
+        ImGui.Spacing();
+
+        var drawList = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var lineH = ImGui.GetTextLineHeightWithSpacing();
+        var boxH = lineH + 12f;
+
+        // 整行淡底色，让分区一眼可辨
+        drawList.AddRectFilled(
+            start,
+            new Vector2(start.X + width, start.Y + boxH),
+            ImGui.GetColorU32(new Vector4(Accent.X, Accent.Y, Accent.Z, 0.10f)),
+            4f);
+        drawList.AddRectFilled(
+            start,
+            new Vector2(start.X + 3f, start.Y + boxH),
+            ImGui.GetColorU32(Accent),
+            2f);
+
+        ImGui.SetCursorScreenPos(new Vector2(start.X + 12f, start.Y + 6f));
+        ImGui.TextColored(Accent, title);
+
+        if (!string.IsNullOrEmpty(hint))
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 10f);
+            ImGui.TextColored(TextMuted, hint);
+        }
+
+        ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + boxH));
+        ImGui.Dummy(new Vector2(0, 6));
+    }
+
     /// <summary>分组结束：留白 + 细分隔线。</summary>
     public static void EndSection(bool divider = true)
     {

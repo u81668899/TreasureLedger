@@ -27,10 +27,13 @@ public sealed class TeleportWindow
 
     public void Draw()
     {
+        UiKit.BlockHeader("当前状态");
         DrawStatus();
-        ImGui.Separator();
+
+        UiKit.BlockHeader("自动确认设置");
         DrawSettings();
-        ImGui.Separator();
+
+        UiKit.BlockHeader("测试");
         DrawTest();
     }
 

@@ -69,9 +69,11 @@ public sealed class TabbedWindow : Window
     {
         if (pages.Count == 0) return;
 
-        // 标签栏样式：稍微加高一点，让它在视觉上是「主入口」而不是附属品
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(14f, 6f));
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6f, 6f));
+        // 标签栏样式：
+        // FramePadding 拉宽 → 中文标签有足够空间，不会被截成「物…」「播…」。
+        // 标签数量少的时候宁可宽一点，也不要为了塞下更多而牺牲可读性。
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(18f, 7f));
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8f, 6f));
 
         var barOpen = ImGui.BeginTabBar("tabs-" + WindowName);
         ImGui.PopStyleVar(2);

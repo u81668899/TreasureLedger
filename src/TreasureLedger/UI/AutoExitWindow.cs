@@ -33,10 +33,13 @@ public sealed class AutoExitWindow
 
     public void Draw()
     {
+        UiKit.BlockHeader("当前状态");
         DrawStatus();
-        ImGui.Separator();
+
+        UiKit.BlockHeader("退出条件");
         DrawSettings();
-        ImGui.Separator();
+
+        UiKit.BlockHeader("测试");
         DrawTest();
     }
 

@@ -43,14 +43,19 @@ public sealed class AutoRollWindow
     {
         var cfg = config.AutoRoll;
 
+        UiKit.BlockHeader("开关与状态");
+
         DrawMasterSwitch(cfg);
-        ImGui.Separator();
+
+        UiKit.BlockHeader("基本设置");
 
         DrawBasicSettings(cfg);
-        ImGui.Separator();
+
+        UiKit.BlockHeader("名单模式");
 
         DrawListSettings(cfg);
-        ImGui.Separator();
+
+        UiKit.BlockHeader("物品名单", $"{cfg.ItemPolicies.Count} 件");
 
         DrawItemList(cfg);
     }

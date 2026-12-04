@@ -24,10 +24,13 @@ public sealed class MobWindow
 
     public void Draw()
     {
+        UiKit.BlockHeader("小怪统计");
         DrawStats();
-        ImGui.Separator();
+
+        UiKit.BlockHeader("标记策略");
         DrawMarkSettings();
-        ImGui.Separator();
+
+        UiKit.BlockHeader("小怪名单");
         DrawCatalog();
     }
 

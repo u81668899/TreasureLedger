@@ -215,21 +215,46 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         statsWindow.Add("长期统计", () => historyWindow.Draw());
 
         // ── 设置窗口（/tlcfg）──
-        // 一排标签平铺到底，不再「标签里套标签」。
-        // 之前是「配置/自动投掷/…」外层 + 「播报/物品/行为/维护」内层，
-        // 屏幕上下两排选择，下面那排长得像附属品，用户根本注意不到。
-        cfgWindow = new TabbedWindow("挖宝会计 · 设置###tl-cfg", new Vector2(900, 620), new Vector2(460, 320));
+        // 5 个标签。之前拆成 9 个，中文名被挤成「物…」「播…」，比之前更糟 ——
+        // 标签数量不是越多越好，相近的功能必须并在一页里，
+        // 页内用 UiKit.BlockHeader 做出明显分区。
+        cfgWindow = new TabbedWindow("挖宝会计 · 设置###tl-cfg", new Vector2(920, 640), new Vector2(520, 360));
 
-        // 第一页「物品」——白名单制下它决定一切，放最前面
-        cfgWindow.Add("物品", () => configWindow.DrawItems());
-        cfgWindow.Add("播报", () => configWindow.DrawBroadcast());
-        cfgWindow.Add("行为", () => configWindow.DrawBehavior());
-        cfgWindow.Add("自动投掷", () => autoRollWindow.Draw());
-        cfgWindow.Add("自动退出", () => autoExitPage.Draw());
-        cfgWindow.Add("小怪标记", () => mobPage.Draw());
-        cfgWindow.Add("传送", () => teleportPage.Draw());
-        cfgWindow.Add("维护", () => configWindow.DrawMaintenance());
-        cfgWindow.Add("调试", () => debugPage.Draw());
+        cfgWindow.Add("统计清单", () => configWindow.DrawItems());
+
+        cfgWindow.Add("播报与行为", () =>
+        {
+            configWindow.DrawBroadcast();
+            UiKit.BlockHeader("行为");
+            configWindow.DrawBehavior();
+        });
+
+        // 投掷和退出都是「自动帮你操作游戏」，合成一页
+        cfgWindow.Add("自动化", () =>
+        {
+            UiKit.BlockHeader("自动投掷", "宝库里自动点需求/贪婪/放弃");
+            autoRollWindow.Draw();
+
+            UiKit.BlockHeader("自动退出", "宝库清空后自动离开副本");
+            autoExitPage.Draw();
+        });
+
+        // 标记和传送都是「辅助定位/移动」，合成一页
+        cfgWindow.Add("标记与传送", () =>
+        {
+            UiKit.BlockHeader("小怪标记", "顺序怪、金币怪、神殿标点");
+            mobPage.Draw();
+
+            UiKit.BlockHeader("传送确认", "自动点掉传送邀请");
+            teleportPage.Draw();
+        });
+
+        cfgWindow.Add("维护与调试", () =>
+        {
+            configWindow.DrawMaintenance();
+            UiKit.BlockHeader("调试");
+            debugPage.Draw();
+        });
 
         // 「去物品页调整」按钮通过外层跳转
         configWindow.OnRequestPage = page => cfgWindow.JumpTo(page);
