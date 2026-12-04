@@ -83,6 +83,15 @@ public sealed class Configuration : IPluginConfiguration
     public bool EnableLogProbe { get; set; } = false;
 
     /// <summary>
+    /// 收集全部掉落（含碎晶/晶簇/魔晶石/HQ 垃圾）。
+    ///
+    /// 默认 false —— 只记值得记账的东西。
+    /// 打开后所有掉落都进统计，包括一趟 400 个土之晶簇那种，
+    /// 统计表会变得非常乱，只建议排查问题时临时开。
+    /// </summary>
+    public bool CollectAllLoot { get; set; } = false;
+
+    /// <summary>
     /// 仅本地预览频道输出。
     /// 关闭后走 IChatGui.Print(XivChatEntry)，由 Type 指定频道（官方安全封装）。
     /// </summary>

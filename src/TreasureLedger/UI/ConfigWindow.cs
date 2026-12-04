@@ -158,6 +158,8 @@ public sealed class ConfigWindow
             saveConfig();
         }
 
+        DrawJunkFilter();
+
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.TextDisabled("频道发送");
@@ -240,6 +242,82 @@ public sealed class ConfigWindow
             ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), "正则语法错误");
         }
     }
+
+    /// <summary>
+    /// 杂物过滤：默认挡掉碎晶/水晶/晶簇、X型魔晶石、HQ 材料半成品。
+    /// 另外提供一次性清理存量历史里已混进去的杂物。
+    /// </summary>
+    private void DrawJunkFilter()
+    {
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.TextDisabled("掉落过滤");
+
+        var all = config.CollectAllLoot;
+        if (ImGui.Checkbox("收集全部掉落（含碎晶/晶簇/魔晶石/HQ 垃圾）", ref all))
+        {
+            config.CollectAllLoot = all;
+            saveConfig();
+        }
+
+        if (config.CollectAllLoot)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.65f, 0.3f, 1f));
+            ImGui.TextWrapped("⚠ 已开启：一趟宝库会记进上千个晶簇，统计表会非常乱。仅排查问题时临时开。");
+            ImGui.PopStyleColor();
+        }
+        else
+        {
+            ImGui.TextDisabled("已过滤：碎晶/水晶/晶簇、X型魔晶石、HQ 材料与半成品。");
+            ImGui.TextDisabled("与原始 Triggernometry XML 的口径一致（它压根不统计这些）。");
+        }
+
+        DrawHistoryPurge();
+    }
+
+    /// <summary>清理存量历史里已经混进去的杂物。</summary>
+    private void DrawHistoryPurge()
+    {
+        if (OnPurgeHistory is null) return;
+
+        ImGui.Spacing();
+
+        if (ImGui.Button("清理历史里的杂物##purge"))
+            ImGui.OpenPopup("##confirm-purge");
+
+        ImGui.SameLine();
+        ImGui.TextDisabled("只删碎晶/晶簇/魔晶石/HQ 这类，有价值的一条不动");
+
+        if (ImGui.BeginPopupModal("##confirm-purge", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.Text("将从所有历史分卷里删除杂物条目，不可撤销。");
+            ImGui.TextDisabled("（只删碎晶/水晶/晶簇、X型魔晶石、HQ 物品）");
+            ImGui.Spacing();
+            if (ImGui.Button("确认清理", new Vector2(120, 0)))
+            {
+                var stats = OnPurgeHistory();
+                if (stats is not null)
+                    purgeResult = $"已清理 {stats.Value.Partitions} 个分卷，移除 {stats.Value.Removed} 条物品记录";
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("取消", new Vector2(120, 0)))
+                ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+        }
+
+        if (purgeResult.Length > 0)
+        {
+            ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), purgeResult);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("清除提示##clearpurge")) purgeResult = string.Empty;
+        }
+    }
+
+    private string purgeResult = string.Empty;
+
+    /// <summary>清理历史杂物的回调（由插件注入，返回统计）。</summary>
+    public Func<(int Partitions, int Removed)?>? OnPurgeHistory { get; set; }
 
     private void DrawChannels()
     {

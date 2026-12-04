@@ -215,6 +215,14 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         // 设置页右上角「统计」按钮
         configWindow.OpenStats = OpenStatsFromConfig;
 
+        // 清理历史里的杂物（碎晶/晶簇/魔晶石/HQ）
+        configWindow.OnPurgeHistory = () =>
+        {
+            history.PurgeJunkItems();
+            historyWindow.Invalidate();
+            return history.LastPurgeResult;
+        };
+
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
 
         // 图标点开 → 统计（默认入口，别一上来就怼设置页）
@@ -363,6 +371,22 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
     private void OnLoot(LootEntry entry)
     {
+        // ── 杂物过滤 ──
+        // 碎晶/水晶/晶簇、X型魔晶石、HQ 材料半成品 —— 这些进统计只会把表搅乱。
+        // 原始 Triggernometry XML 里根本没有这些关键字，它是按白名单 68 件记账的。
+        // 过滤在**收集层**做，不是显示层隐藏：进来的数据就已经干净了，
+        // 历史存储、播报、长期统计都不用再各写一遍过滤。
+        if (!config.CollectAllLoot)
+        {
+            var baseId = Items.ItemCatalog.ToBaseId(entry.ItemId);
+
+            if (LootFilter.IsIgnorableHq(entry.ItemId)
+                || LootFilter.IsJunk(baseId, entry.ItemName))
+            {
+                return;
+            }
+        }
+
         if (!config.IsItemEnabled(entry.ItemId))
         {
             log.Debug("[TreasureLedger] 已关闭物品，跳过：{Item}", entry.ItemName);

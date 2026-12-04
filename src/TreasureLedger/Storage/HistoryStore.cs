@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dalamud.Plugin.Services;
+using TreasureLedger.Items;
 
 namespace TreasureLedger.Storage;
 
@@ -315,6 +316,90 @@ public sealed class HistoryStore : IDisposable
         {
             try { File.Delete(f); } catch { }
         }
+    }
+
+    // ── 存量数据清理 ────────────────────────────────
+
+    /// <summary>
+    /// 把已有历史记录里的杂物清掉。
+    ///
+    /// 为什么需要：过滤是这次才加上的，之前存下来的记录里全是
+    /// 土之晶簇×403 这种东西。光改收集层不够 ——
+    /// 老数据还在，长期统计照样一片乱。
+    ///
+    /// 返回 (清理的分卷数, 移除的物品条目数)。
+    /// </summary>
+    public (int Partitions, int Removed) PurgeJunkItems()
+    {
+        var partitions = 0;
+        var removed = 0;
+
+        foreach (var key in ListPartitions())
+        {
+            try
+            {
+                var list = LoadPartition(key);
+                if (list is null) continue;
+
+                var before = 0;
+                var touched = false;
+
+                foreach (var rec in list)
+                {
+                    before += rec.Items.Count;
+
+                    var junk = rec.Items.Keys
+                        .Where(id => Loot.LootFilter.IsIgnorableHq(id)
+                                     || Loot.LootFilter.IsJunk(
+                                            Items.ItemCatalog.ToBaseId(id)))
+                        .ToList();
+
+                    if (junk.Count == 0) continue;
+
+                    foreach (var id in junk)
+                    {
+                        rec.Items.Remove(id);
+                        rec.Sources.Remove(id);
+                    }
+
+                    touched = true;
+                }
+
+                var after = list.Sum(r => r.Items.Count);
+                removed += before - after;
+
+                if (touched)
+                {
+                    SavePartition(key);
+                    partitions++;
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Error(ex, "[TreasureLedger] 清理分卷 {Key} 失败", key);
+            }
+        }
+
+        // 清理后让 UI 重新查
+        InvalidateCache();
+
+        LastPurgeResult = (partitions, removed);
+
+        log.Information("[TreasureLedger] 历史杂物清理：{P} 个分卷，移除 {N} 条",
+            partitions, removed);
+
+        return LastPurgeResult;
+    }
+
+    /// <summary>最近一次清理的结果。</summary>
+    public (int Partitions, int Removed) LastPurgeResult { get; private set; }
+
+    /// <summary>丢弃内存缓存，让下次查询重新读盘。</summary>
+    public void InvalidateCache()
+    {
+        loaded.Clear();
+        currentPartition = null;
+        currentPartitionKey = string.Empty;
     }
 }
 
