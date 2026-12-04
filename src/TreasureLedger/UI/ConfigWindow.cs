@@ -91,42 +91,22 @@ public sealed class ConfigWindow
             $"{zone}　金币 {ledger.Gil:n0}　洞 {ledger.VaultCount}　图 {ledger.MapCount}　底 {ledger.BottomCount}");
     }
 
-    /// <summary>设置页右上角「统计面板」按钮（由外层 TabbedWindow.Toolbar 调用）。</summary>
-    public void DrawStatsToolbar()
+    /// <summary>顶栏「统计面板」按钮的固定宽度（供右对齐计算）。</summary>
+    public const float StatsButtonWidth = 88f;
+
+    /// <summary>
+    /// 设置页顶栏右侧「统计面板」按钮。
+    /// 由 TabbedWindow.HeaderButton 调用，画在窗口最顶部，位置固定。
+    /// </summary>
+    public void DrawHeaderStatsButton()
     {
         if (OpenStats is null) return;
 
-        ImGui.TextColored(UiKit.TextMuted, "挖宝会计 · 设置");
-
-        const string label = "统计面板";
-        var w = MathF.Max(ImGui.CalcTextSize(label).X + 24f, 88f);
-        var avail = ImGui.GetContentRegionAvail().X;
-        if (avail > w + 110f)
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - w - 66f);
-
-        if (UiKit.PrimaryButton($"{label}##open-stats", w))
+        if (UiKit.PrimaryButton($"统计面板##open-stats", StatsButtonWidth))
             OpenStats();
 
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("回到统计面板（也可输入 /tl）");
-
-        ImGui.SameLine();
-        ImGui.TextColored(UiKit.TextMuted, "/tl");
-    }
-
-    /// <summary>右上角「统计面板」按钮（由外层负责摆放，这里只要求一个入口）。</summary>
-    public bool DrawStatsButton()
-    {
-        if (OpenStats is null) return false;
-
-        const string label = "统计面板";
-        var w = MathF.Max(ImGui.CalcTextSize(label).X + 20f, 84f);
-
-        var clicked = UiKit.PrimaryButton($"{label}##open-stats", w);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("回到统计面板（也可输入 /tl）");
-
-        return clicked;
     }
 
     // ══════════════════════════════════════════════

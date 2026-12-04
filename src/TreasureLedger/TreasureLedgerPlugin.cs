@@ -214,10 +214,11 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         statsWindow.Add("掉落明细", () => statsPage.DrawLootOnly());
         statsWindow.Add("长期统计", () => historyWindow.Draw());
 
-        // 工具区提到窗口级 —— 三个标签页都能看到「设置」按钮。
-        // 之前它画在「统计总览」内部，切到长期统计就没了，
-        // 而那一页最需要跳去设置（清理历史、调清单）。
-        statsWindow.Toolbar = statsPage.DrawToolbar;
+        // 顶栏：左标题 + 右「设置」，固定在窗口最上方，与标签/内容高度无关。
+        // 之前画在标签栏下方，切到长期统计时按钮会跟着内容跑到中间偏下。
+        statsWindow.HeaderTitle = "挖宝会计 · 统计";
+        statsWindow.HeaderButtonWidth = StatsWindow.SettingsButtonWidth;
+        statsWindow.HeaderButton = statsPage.DrawHeaderSettingsButton;
 
         // ── 设置窗口（/tlcfg）──
         // 5 个标签。之前拆成 9 个，中文名被挤成「物…」「播…」，比之前更糟 ——
@@ -264,8 +265,10 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         // 「去统计清单调整」按钮通过外层跳转
         configWindow.OnRequestPage = page => cfgWindow.JumpTo(page);
 
-        // 设置窗口的工具区：常驻「统计面板」按钮，所有标签页都能看到
-        cfgWindow.Toolbar = configWindow.DrawStatsToolbar;
+        // 设置窗口顶栏：左标题 + 右「统计面板」
+        cfgWindow.HeaderTitle = "挖宝会计 · 设置";
+        cfgWindow.HeaderButtonWidth = ConfigWindow.StatsButtonWidth;
+        cfgWindow.HeaderButton = configWindow.DrawHeaderStatsButton;
 
         windowSystem.AddWindow(statsWindow);
         windowSystem.AddWindow(cfgWindow);

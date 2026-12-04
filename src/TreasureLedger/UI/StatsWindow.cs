@@ -61,8 +61,8 @@ public sealed class StatsWindow
 
     /// <summary>
     /// 统计窗口的页内容：总览 / 明细由外层标签栏平铺，这里不再自带标签。
-    /// 右上角「设置」按钮已经提到窗口级工具区（见 TabbedWindow.Toolbar），
-    /// 这样切到「长期统计」页也还在。
+    /// 右上角「设置」按钮已经提到窗口顶栏（见 TabbedWindow.HeaderButton），
+    /// 这样切到「长期统计」页也还在，且位置固定在右上角不会浮动。
     /// </summary>
     public void DrawSessionOnly()
     {
@@ -78,35 +78,29 @@ public sealed class StatsWindow
     }
     /// <summary>
     /// <summary>
-    /// 统计窗口的工具条：常驻的「设置」入口。
-    ///
-    /// 由 TabbedWindow.Toolbar 调用，因此**三个标签页都有**。
-    /// 之前它是画在「统计总览」页内部的，切到「长期统计」就消失，
-    /// 而那一页恰恰最需要跳去设置（清理历史、调物品清单都在那边）。
+    /// 顶栏右侧「设置」按钮的固定宽度。
+    /// 由 TabbedWindow 用它做右对齐计算 —— 必须是个常量，
+    /// 否则文字长度一变，按钮位置就跟着晃。
     /// </summary>
-    public void DrawToolbar()
+    public const float SettingsButtonWidth = 76f;
+
+    /// <summary>
+    /// 顶栏右侧「设置」按钮。
+    ///
+    /// 由 TabbedWindow.HeaderButton 调用，画在窗口最顶部，
+    /// 因此三个标签页都有、且位置固定不随内容浮动。
+    /// 之前它画在「统计总览」页内部的标签栏下方，
+    /// 切到「长期统计」就消失，而那一页恰恰最需要跳去设置。
+    /// </summary>
+    public void DrawHeaderSettingsButton()
     {
         if (openSettings is null) return;
 
-        const string label = "设置";
-
-        // 左：当前位置提示
-        ImGui.TextColored(UiKit.TextMuted, "挖宝会计");
-
-        // 右：设置按钮
-        var w = MathF.Max(ImGui.CalcTextSize(label).X + 24f, 76f);
-        var avail = ImGui.GetContentRegionAvail().X;
-        if (avail > w + 110f)
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - w - 70f);
-
-        if (UiKit.PrimaryButton($"{label}##open-cfg", w))
+        if (UiKit.PrimaryButton($"设置##open-cfg", SettingsButtonWidth))
             openSettings();
 
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("打开设置面板（也可输入 /tlcfg）");
-
-        ImGui.SameLine();
-        ImGui.TextColored(UiKit.TextMuted, "/tlcfg");
     }
 
     // ── 本次统计 ────────────────────────────────────

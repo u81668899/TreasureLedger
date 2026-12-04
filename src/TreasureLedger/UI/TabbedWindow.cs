@@ -18,8 +18,7 @@ namespace TreasureLedger.UI;
 /// 用户根本不会注意到 —— 这是明确的 UI 反模式。
 ///
 /// 现在只接受 Action：谁想加一页，就把画这一页的方法交上来，
-/// 全部平铺在同一排。页内的层级用 SectionHeader 表达，
-/// 不再用第二排标签。
+/// 全部平铺在同一排。页内的层级用 UiKit.BlockHeader 表达。
 /// ══════════════════════════════════════════════════════════════
 /// </summary>
 public sealed class TabbedWindow : Window
@@ -33,15 +32,19 @@ public sealed class TabbedWindow : Window
     private int jumpTo = -1;
 
     /// <summary>
-    /// 每个标签页共用的一行工具区（右上角按钮等）。
-    /// 在标签栏下方画出，**所有页都能看到**。
-    ///
-    /// 之前「设置」按钮是画在统计总览页内部的（StatsWindow.DrawTopBar），
-    /// 切到「长期统计」页就没了 —— 而那一页恰恰是最需要跳去改设置的地方
-    /// （清理历史、调整物品清单都在设置里）。
-    /// 挪到窗口级别，三个页面都有。
+    /// 标题栏左侧文字（如「挖宝会计 · 设置」）。
+    /// 画在窗口最顶端第一行。
     /// </summary>
-    public Action? Toolbar { get; set; }
+    public string HeaderTitle { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 顶栏右侧按钮的绘制回调。左对齐绘制即可 ——
+    /// 定位由 <see cref="HeaderButtonWidth"/> 反推，保证永远贴右。
+    /// </summary>
+    public Action? HeaderButton { get; set; }
+
+    /// <summary>右侧按钮组的总宽度（含间距），用于右对齐。</summary>
+    public float HeaderButtonWidth { get; set; } = 0f;
 
     public TabbedWindow(string windowName, Vector2 defaultSize, Vector2 minSize)
         : base(windowName)
@@ -80,14 +83,13 @@ public sealed class TabbedWindow : Window
     {
         if (pages.Count == 0) return;
 
+        DrawHeaderRow();
+
         // ⚠️ 样式必须一直压到 EndTabItem 之后才能弹。
         //
-        // 之前我把 PopStyleVar 放在 BeginTabBar 之后、BeginTabItem 之前 ——
-        // 那时候 ImGui 计算标签宽度用的是**默认 FramePadding**，
-        // 我设的 (20, 8) 根本没参与计算，所以标签算得比实际需要的窄，
-        // 中文就又被截成「统计…」。
-        //
-        // 现在整个循环都在样式内，宽度计算才用的是我给的 padding。
+        // 之前把 PopStyleVar 放在 BeginTabBar 之后、BeginTabItem 之前 ——
+        // 那时 ImGui 算标签宽度用的是**默认 FramePadding**，
+        // 我设的值根本没参与计算，标签算得比实际需要的窄，中文就又被截断。
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(16f, 8f));
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6f, 6f));
         ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, 4f);
@@ -122,13 +124,55 @@ public sealed class TabbedWindow : Window
         }
 
         ImGui.PopStyleVar(3);
+    }
 
-        // 工具区在标签栏下方，所有页面共用
-        if (Toolbar is not null)
+    /// <summary>
+    /// 顶栏：左标题 + 右按钮，固定在窗口最上方。
+    ///
+    /// 关键点：位置只由**窗口宽度**决定，与当前标签、内容高度无关。
+    /// 之前把按钮画在标签栏下方，切标签时按钮会跟着内容高度上下浮动。
+    ///
+    /// 右对齐的实现：光标先跳到一个由「右边缘 − 按钮宽度」算出的 X，
+    /// 而不是用 SameLine 累加 —— 后者会被左侧文字长度影响。
+    /// </summary>
+    private void DrawHeaderRow()
+    {
+        if (HeaderTitle.Length == 0 && HeaderButton is null) return;
+
+        // 整行只画一次，右侧按钮的 X 由「内容区右边缘 − 按钮宽度」直接算出。
+        // 不用 SameLine + GetContentRegionAvail 的累加方式 ——
+        // 那个值受左侧文字长度影响，标题长短一变按钮就会左右移动。
+        var startX = ImGui.GetCursorPosX();
+        var rightEdge = startX + ImGui.GetContentRegionAvail().X;
+
+        // 左侧标题
+        if (HeaderTitle.Length > 0)
         {
-            ImGui.Spacing();
-            Toolbar();
-            ImGui.Separator();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(UiKit.TextMuted, HeaderTitle);
         }
+
+        // 右侧按钮
+        if (HeaderButton is not null && HeaderButtonWidth > 0f)
+        {
+            var x = rightEdge - HeaderButtonWidth;
+            // 只有空间够才右对齐，否则原地跟随，避免重叠
+            if (x > ImGui.GetCursorPosX() + 8f)
+            {
+                ImGui.SameLine();
+                ImGui.SetCursorPosX(x);
+            }
+            else
+            {
+                ImGui.SameLine();
+            }
+
+            HeaderButton();
+        }
+
+        // 固定高度的收尾，保证不同标签下这一行不抖
+        ImGui.Dummy(new Vector2(0, 4f));
+        ImGui.Separator();
+        ImGui.Spacing();
     }
 }
