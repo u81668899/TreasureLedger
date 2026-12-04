@@ -151,6 +151,57 @@ public static class ReportFormatter
             lines.Add(mobSummary);
 
         lines.AddRange(BuildLootLines(ledger, config, catalog));
+        lines.AddRange(BuildOtherLootLines(ledger, config, catalog));
+        return lines;
+    }
+
+    /// <summary>
+    /// 「其他掉落」：不在那 68 件记账清单里、但确实掉到了的东西。
+    ///
+    /// 为什么要单独一行：
+    /// BuildLootLines 只遍历内置/自定义清单（68 件值钱货），
+    /// 宝库里大量实际掉落（风尚布、私语羊毛、象魔人偶、各种材料宠物）
+    /// 从来没进过播报 —— 用户看到的统计永远是残缺的。
+    /// 这里把剩下的按数量取前若干件补在后面，用游戏原名。
+    /// </summary>
+    public static List<string> BuildOtherLootLines(SessionLedger ledger, Configuration config, ItemCatalog? catalog = null, int topN = 12)
+    {
+        var known = new HashSet<uint>();
+
+        foreach (var it in TrackedItems.Builtin) known.Add(it.ItemId);
+        foreach (var c in config.CustomItems) known.Add(c.ItemId);
+
+        var rest = ledger.ItemCounts
+            .Where(kv => !known.Contains(kv.Key) && kv.Value > 0
+                         && config.IsItemEnabled(kv.Key))
+            .OrderByDescending(kv => kv.Value)
+            .ToList();
+
+        if (rest.Count == 0) return new List<string>();
+
+        var lines = new List<string>();
+        var shown = rest.Take(topN).ToList();
+
+        var parts = shown.Select(kv =>
+        {
+            var name = catalog?.GetName(kv.Key) ?? string.Empty;
+            if (name.Length == 0) name = $"未知物品#{kv.Key}";
+            // HQ 单独标出来，不然跟普通品质混着看不出
+            if (Items.ItemCatalog.IsHq(kv.Key) && !name.EndsWith("（HQ）", StringComparison.Ordinal))
+                name += "（HQ）";
+            return $"{name}×{kv.Value}";
+        });
+
+        var head = $"其他掉落（{rest.Count}种）：";
+        lines.Add(head + string.Join("　", parts));
+
+        if (rest.Count > topN)
+        {
+            var remainKinds = rest.Count - topN;
+            var remainCount = rest.Skip(topN).Sum(kv => kv.Value);
+            lines.Add($"　其余 {remainKinds} 种共 {remainCount} 件（见面板掉落明细）");
+        }
+
         return lines;
     }
 

@@ -173,7 +173,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         roller = new AutoRoller(log, sigScanner);
         var rollReady = roller.Probe(config.AutoRoll.CustomSignature);
 
-        historyWindow = new HistoryWindow(history, config);
+        historyWindow = new HistoryWindow(history, config, catalog);
         configWindow = new ConfigWindow(
             config, ledger, tracker, catalog,
             SaveConfig, ResetLedger, s => sender.PrintLocal(s),

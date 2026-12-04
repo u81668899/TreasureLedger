@@ -13,6 +13,7 @@ public sealed class HistoryWindow
 {
     private readonly HistoryStore store;
     private readonly Configuration config;
+    private readonly ItemCatalog catalog;
 
     private TimeRange currentRange = TimeRange.ThisMonth;
     private bool showAggregate = false;
@@ -25,10 +26,11 @@ public sealed class HistoryWindow
     // 物品明细显示开关
     private bool showItemDetail = true;
 
-    public HistoryWindow(HistoryStore store, Configuration config)
+    public HistoryWindow(HistoryStore store, Configuration config, ItemCatalog catalog)
     {
         this.store = store;
         this.config = config;
+        this.catalog = catalog;
     }
 
     /// <summary>数据变更后让缓存失效。</summary>
@@ -129,6 +131,59 @@ public sealed class HistoryWindow
         return cachedRecords;
     }
 
+    // ── 物品名解析 ──────────────────────────────────
+
+    /// <summary>
+    /// 物品 ID → 显示名。三级回退，保证「不出现一堆数字」。
+    ///
+    /// 1. 用户在「物品」页设的自定义显示名（最贴合个人习惯）
+    /// 2. 游戏 Item 表的原名（覆盖全部 5 万件，绝大多数走这条）
+    /// 3. 内置清单里的名字（Item 表读不到时的兜底）
+    ///
+    /// 以前这里只有第 3 条 —— 只认那 68 件记账清单，
+    /// 宝库里实际掉的材料、宠物、家具全被渲染成 `#24804` 这种数字，
+    /// 一张明细表看下来几乎全是编号，根本没法用。
+    ///
+    /// HQ 物品（ID = 基础 + 1,000,000）会显示成「名字（HQ）」，
+    /// 因为它们比普通品质值钱，混在一起看不出区别。
+    /// </summary>
+    private string ResolveName(uint itemId)
+    {
+        // ① 自定义显示名
+        if (config.BuiltinDisplayOverrides.TryGetValue(itemId, out var custom)
+            && !string.IsNullOrWhiteSpace(custom))
+            return custom;
+
+        foreach (var c in config.CustomItems)
+        {
+            if (c.ItemId == itemId && !string.IsNullOrWhiteSpace(c.Display))
+                return c.Display;
+        }
+
+        var hq = ItemCatalog.IsHq(itemId);
+
+        // ② 游戏原名（GetName 内部已处理 HQ 偏移）
+        var gameName = catalog.GetName(itemId);
+        if (gameName.Length > 0) return hq ? gameName + "（HQ）" : gameName;
+
+        // ③ 内置清单兜底
+        var builtin = TrackedItems.FindBuiltin(ItemCatalog.ToBaseId(itemId));
+        if (builtin is not null) return hq ? builtin.ReportName + "（HQ）" : builtin.ReportName;
+
+        // 都没读到 —— 至少标成「未知物品」，比裸 ID 好认
+        return $"未知物品#{itemId}";
+    }
+
+    /// <summary>拼「名字×数量　名字×数量」，按数量降序。</summary>
+    private string JoinItemParts(IEnumerable<KeyValuePair<uint, int>> items)
+    {
+        var parts = items
+            .OrderByDescending(kv => kv.Value)
+            .Select(kv => $"{ResolveName(kv.Key)}×{kv.Value}");
+
+        return string.Join("　", parts);
+    }
+
     // ── 按行程 ──────────────────────────────────────
 
     private void DrawRunTable(List<RunRecord> records)
@@ -172,16 +227,7 @@ public sealed class HistoryWindow
             if (showItemDetail)
             {
                 ImGui.TableNextColumn();
-                var parts = r.Items
-                    .Select(kv => (Id: kv.Key, Count: kv.Value))
-                    .OrderByDescending(x => x.Count)
-                    .Select(x =>
-                    {
-                        var item = TrackedItems.FindBuiltin(x.Id);
-                        var name = item?.ReportName ?? $"#{x.Id}";
-                        return $"{name}×{x.Count}";
-                    });
-                ImGui.TextWrapped(string.Join("　", parts));
+                ImGui.TextWrapped(JoinItemParts(r.Items));
             }
         }
 
@@ -228,15 +274,7 @@ public sealed class HistoryWindow
             ImGui.Text($"{row.Gil:n0}");
 
             ImGui.TableNextColumn();
-            var parts = row.Items
-                .OrderByDescending(kv => kv.Value)
-                .Select(kv =>
-                {
-                    var item = TrackedItems.FindBuiltin(kv.Key);
-                    var name = item?.ReportName ?? $"#{kv.Key}";
-                    return $"{name}×{kv.Value}";
-                });
-            ImGui.TextWrapped(string.Join("　", parts));
+            ImGui.TextWrapped(JoinItemParts(row.Items));
         }
 
         ImGui.EndTable();
