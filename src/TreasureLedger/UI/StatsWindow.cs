@@ -61,11 +61,11 @@ public sealed class StatsWindow
 
     /// <summary>
     /// 统计窗口的页内容：总览 / 明细由外层标签栏平铺，这里不再自带标签。
+    /// 右上角「设置」按钮已经提到窗口级工具区（见 TabbedWindow.Toolbar），
+    /// 这样切到「长期统计」页也还在。
     /// </summary>
     public void DrawSessionOnly()
     {
-        DrawTopBar();
-        ImGui.Separator();
         ImGui.Spacing();
         DrawSession();
     }
@@ -73,43 +73,40 @@ public sealed class StatsWindow
     /// <summary>掉落明细页（外层标签栏直接调用）。</summary>
     public void DrawLootOnly()
     {
-        DrawTopBar();
-        ImGui.Separator();
         ImGui.Spacing();
         DrawLoot();
     }
     /// <summary>
-    /// 顶部工具条：常驻的「设置」入口。
+    /// <summary>
+    /// 统计窗口的工具条：常驻的「设置」入口。
     ///
-    /// 为什么要有：/tlcfg 不是谁都记得住（尤其是隔几周才用一次的人），
-    /// 让人为了改个频道去查文档、或者去翻 /xlplugins 列表，都很不体面。
-    /// 所以把设置按钮固定摆在统计页右上角，按钮上直接写着指令，看两次就记住了。
+    /// 由 TabbedWindow.Toolbar 调用，因此**三个标签页都有**。
+    /// 之前它是画在「统计总览」页内部的，切到「长期统计」就消失，
+    /// 而那一页恰恰最需要跳去设置（清理历史、调物品清单都在那边）。
     /// </summary>
-    private void DrawTopBar()
+    public void DrawToolbar()
     {
-        var label = "⚙ 设置";
-        var cmdHint = "/tlcfg";
+        if (openSettings is null) return;
 
-        // 右对齐
-        var textWidth = ImGui.CalcTextSize(label).X;
+        const string label = "设置";
+
+        // 左：当前位置提示
+        ImGui.TextColored(UiKit.TextMuted, "挖宝会计");
+
+        // 右：设置按钮
+        var w = MathF.Max(ImGui.CalcTextSize(label).X + 24f, 76f);
         var avail = ImGui.GetContentRegionAvail().X;
-        var buttonWidth = MathF.Max(textWidth + 16f, 72f);
+        if (avail > w + 110f)
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - w - 70f);
 
-        if (avail > buttonWidth + 40f)
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - buttonWidth);
+        if (UiKit.PrimaryButton($"{label}##open-cfg", w))
+            openSettings();
 
-        if (openSettings is not null)
-        {
-            if (ImGui.Button($"{label}##open-cfg", new Vector2(buttonWidth, 0)))
-                openSettings();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("打开设置面板（也可输入 /tlcfg）");
 
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"打开设置面板（也可输入 {cmdHint}）");
-        }
-
-        // 按钮旁边常驻指令提示，避免「必须记住」这件事
         ImGui.SameLine();
-        ImGui.TextDisabled(cmdHint);
+        ImGui.TextColored(UiKit.TextMuted, "/tlcfg");
     }
 
     // ── 本次统计 ────────────────────────────────────

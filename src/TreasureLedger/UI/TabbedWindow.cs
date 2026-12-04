@@ -32,6 +32,17 @@ public sealed class TabbedWindow : Window
     /// <summary>下一帧要强制选中的标签，-1 表示不跳。</summary>
     private int jumpTo = -1;
 
+    /// <summary>
+    /// 每个标签页共用的一行工具区（右上角按钮等）。
+    /// 在标签栏下方画出，**所有页都能看到**。
+    ///
+    /// 之前「设置」按钮是画在统计总览页内部的（StatsWindow.DrawTopBar），
+    /// 切到「长期统计」页就没了 —— 而那一页恰恰是最需要跳去改设置的地方
+    /// （清理历史、调整物品清单都在设置里）。
+    /// 挪到窗口级别，三个页面都有。
+    /// </summary>
+    public Action? Toolbar { get; set; }
+
     public TabbedWindow(string windowName, Vector2 defaultSize, Vector2 minSize)
         : base(windowName)
     {
@@ -69,45 +80,55 @@ public sealed class TabbedWindow : Window
     {
         if (pages.Count == 0) return;
 
-        // 标签栏样式：
-        // FramePadding 给足，中文才有空间。
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(20f, 8f));
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8f, 6f));
+        // ⚠️ 样式必须一直压到 EndTabItem 之后才能弹。
+        //
+        // 之前我把 PopStyleVar 放在 BeginTabBar 之后、BeginTabItem 之前 ——
+        // 那时候 ImGui 计算标签宽度用的是**默认 FramePadding**，
+        // 我设的 (20, 8) 根本没参与计算，所以标签算得比实际需要的窄，
+        // 中文就又被截成「统计…」。
+        //
+        // 现在整个循环都在样式内，宽度计算才用的是我给的 padding。
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(16f, 8f));
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6f, 6f));
+        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, 4f);
 
-        // ⚠️ FittingPolicyScroll 是关键，不能省。
-        //
-        // ImGui 默认是 FittingPolicyResizeDown —— 标签栏会「按可用宽度缩放标签」，
-        // 哪怕空间明明富裕，只要内部算出来的总宽超过一点点，
-        // 它就统一把每个标签收窄，于是中文全变成「统计…」「播报与…」。
-        // 之前两个版本都被这个坑到，还以为是标签太多。
-        //
-        // FittingPolicyScroll 的行为是：标签按内容宽度显示，放不下才出现滚动条。
-        // 名字永远完整，代价只是极窄窗口时需要滚动。
+        // FittingPolicyScroll：标签按内容宽度显示，放不下才出滚动条。
+        // 默认的 ResizeDown 会「按可用宽度缩放标签」，空间富裕也会缩，是截断的另一半原因。
         const ImGuiTabBarFlags barFlags =
             ImGuiTabBarFlags.FittingPolicyScroll | ImGuiTabBarFlags.NoTooltip;
 
         var barOpen = ImGui.BeginTabBar("tabs-" + WindowName, barFlags);
-        ImGui.PopStyleVar(2);
 
-        if (!barOpen) return;
-
-        for (var i = 0; i < pages.Count; i++)
+        if (barOpen)
         {
-            // 需要跳转的那一页，本帧强制选中
-            var flags = i == jumpTo ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+            for (var i = 0; i < pages.Count; i++)
+            {
+                // 需要跳转的那一页，本帧强制选中
+                var flags = i == jumpTo ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
 
-            var open = ImGui.BeginTabItem(pages[i].Title, flags);
+                var open = ImGui.BeginTabItem(pages[i].Title, flags);
 
-            if (i == jumpTo) jumpTo = -1;
+                if (i == jumpTo) jumpTo = -1;
 
-            if (!open) continue;
+                if (!open) continue;
 
-            selected = i;
-            ImGui.Spacing();
-            pages[i].Draw();
-            ImGui.EndTabItem();
+                selected = i;
+                ImGui.Spacing();
+                pages[i].Draw();
+                ImGui.EndTabItem();
+            }
+
+            ImGui.EndTabBar();
         }
 
-        ImGui.EndTabBar();
+        ImGui.PopStyleVar(3);
+
+        // 工具区在标签栏下方，所有页面共用
+        if (Toolbar is not null)
+        {
+            ImGui.Spacing();
+            Toolbar();
+            ImGui.Separator();
+        }
     }
 }

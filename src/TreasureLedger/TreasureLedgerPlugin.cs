@@ -214,6 +214,11 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         statsWindow.Add("掉落明细", () => statsPage.DrawLootOnly());
         statsWindow.Add("长期统计", () => historyWindow.Draw());
 
+        // 工具区提到窗口级 —— 三个标签页都能看到「设置」按钮。
+        // 之前它画在「统计总览」内部，切到长期统计就没了，
+        // 而那一页最需要跳去设置（清理历史、调清单）。
+        statsWindow.Toolbar = statsPage.DrawToolbar;
+
         // ── 设置窗口（/tlcfg）──
         // 5 个标签。之前拆成 9 个，中文名被挤成「物…」「播…」，比之前更糟 ——
         // 标签数量不是越多越好，相近的功能必须并在一页里，
@@ -256,8 +261,11 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
             debugPage.Draw();
         });
 
-        // 「去物品页调整」按钮通过外层跳转
+        // 「去统计清单调整」按钮通过外层跳转
         configWindow.OnRequestPage = page => cfgWindow.JumpTo(page);
+
+        // 设置窗口的工具区：常驻「统计面板」按钮，所有标签页都能看到
+        cfgWindow.Toolbar = configWindow.DrawStatsToolbar;
 
         windowSystem.AddWindow(statsWindow);
         windowSystem.AddWindow(cfgWindow);
