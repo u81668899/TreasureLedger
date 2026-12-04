@@ -321,15 +321,19 @@ public sealed class HistoryStore : IDisposable
     // ── 存量数据清理 ────────────────────────────────
 
     /// <summary>
-    /// 把已有历史记录里的杂物清掉。
+    /// 把已有历史记录里不符合当前统计口径的物品清掉。
     ///
-    /// 为什么需要：过滤是这次才加上的，之前存下来的记录里全是
-    /// 土之晶簇×403 这种东西。光改收集层不够 ——
+    /// 为什么需要：口径是这次才改成白名单的，之前存下来的记录里
+    /// 全是土之晶簇×403、各种宝图材料。光改收集层不够 ——
     /// 老数据还在，长期统计照样一片乱。
+    ///
+    /// 判定完全交给 <see cref="Configuration.ShouldTrack"/>，
+    /// 所以「物品页取消勾选」的物品这次也会被一并清掉，
+    /// 不会出现「面板没了但文件里还有」。
     ///
     /// 返回 (清理的分卷数, 移除的物品条目数)。
     /// </summary>
-    public (int Partitions, int Removed) PurgeJunkItems()
+    public (int Partitions, int Removed) PurgeJunkItems(Configuration config, ItemCatalog? catalog = null)
     {
         var partitions = 0;
         var removed = 0;
@@ -348,15 +352,13 @@ public sealed class HistoryStore : IDisposable
                 {
                     before += rec.Items.Count;
 
-                    var junk = rec.Items.Keys
-                        .Where(id => Loot.LootFilter.IsIgnorableHq(id)
-                                     || Loot.LootFilter.IsJunk(
-                                            Items.ItemCatalog.ToBaseId(id)))
+                    var drop = rec.Items.Keys
+                        .Where(id => !config.ShouldTrack(id, catalog?.GetName(id)))
                         .ToList();
 
-                    if (junk.Count == 0) continue;
+                    if (drop.Count == 0) continue;
 
-                    foreach (var id in junk)
+                    foreach (var id in drop)
                     {
                         rec.Items.Remove(id);
                         rec.Sources.Remove(id);
@@ -385,7 +387,7 @@ public sealed class HistoryStore : IDisposable
 
         LastPurgeResult = (partitions, removed);
 
-        log.Information("[TreasureLedger] 历史杂物清理：{P} 个分卷，移除 {N} 条",
+        log.Information("[TreasureLedger] 历史清理：{P} 个分卷，移除 {N} 条",
             partitions, removed);
 
         return LastPurgeResult;

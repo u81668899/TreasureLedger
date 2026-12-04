@@ -122,7 +122,7 @@ public static class ReportFormatter
         var sb = new StringBuilder();
         foreach (var it in bucket)
         {
-            if (!config.IsItemEnabled(it.ItemId)) continue;
+            if (!config.ShouldTrack(it.ItemId, it.ReportName)) continue;
             var n = ledger.GetCount(it.ItemId);
             if (n <= 0) continue;
             sb.Append(it.ReportName).Append('×').Append(n).Append('　');
@@ -158,11 +158,8 @@ public static class ReportFormatter
     /// <summary>
     /// 「其他掉落」：不在那 68 件记账清单里、但确实掉到了的东西。
     ///
-    /// 为什么要单独一行：
-    /// BuildLootLines 只遍历内置/自定义清单（68 件值钱货），
-    /// 宝库里大量实际掉落（风尚布、私语羊毛、象魔人偶、各种材料宠物）
-    /// 从来没进过播报 —— 用户看到的统计永远是残缺的。
-    /// 这里把剩下的按数量取前若干件补在后面，用游戏原名。
+    /// 白名单模式下永远是空的 —— ShouldTrack 会把清单外的物品全挡掉，
+    /// 收集层根本不会记进来。保留这个方法是为了「以后想放开」时有地方可改。
     /// </summary>
     public static List<string> BuildOtherLootLines(SessionLedger ledger, Configuration config, ItemCatalog? catalog = null, int topN = 12)
     {
@@ -173,7 +170,7 @@ public static class ReportFormatter
 
         var rest = ledger.ItemCounts
             .Where(kv => !known.Contains(kv.Key) && kv.Value > 0
-                         && config.IsItemEnabled(kv.Key))
+                         && config.ShouldTrack(kv.Key, catalog?.GetName(kv.Key)))
             .OrderByDescending(kv => kv.Value)
             .ToList();
 

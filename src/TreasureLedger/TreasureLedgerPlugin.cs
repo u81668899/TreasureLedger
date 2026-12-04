@@ -215,10 +215,10 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         // 设置页右上角「统计」按钮
         configWindow.OpenStats = OpenStatsFromConfig;
 
-        // 清理历史里的杂物（碎晶/晶簇/魔晶石/HQ）
+        // 清理历史里不符合当前统计口径的记录
         configWindow.OnPurgeHistory = () =>
         {
-            history.PurgeJunkItems();
+            history.PurgeJunkItems(config, catalog);
             historyWindow.Invalidate();
             return history.LastPurgeResult;
         };
@@ -364,32 +364,21 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
     private void OnRollNotified(uint itemId, int count)
     {
-        if (!config.IsItemEnabled(itemId)) return;
+        if (!config.ShouldTrack(itemId, catalog.GetName(itemId))) return;
         dedup.RegisterRoll(itemId, count);
         log.Debug("[TreasureLedger] 投掷登记 {Item}×{N}", catalog.GetName(itemId), count);
     }
 
     private void OnLoot(LootEntry entry)
     {
-        // ── 杂物过滤 ──
-        // 碎晶/水晶/晶簇、X型魔晶石、HQ 材料半成品 —— 这些进统计只会把表搅乱。
-        // 原始 Triggernometry XML 里根本没有这些关键字，它是按白名单 68 件记账的。
-        // 过滤在**收集层**做，不是显示层隐藏：进来的数据就已经干净了，
+        // ── 唯一判定入口 ──
+        // 白名单模式下只认「物品」页勾选过的；
+        // HQ 物品和碎晶/晶簇/魔晶石这类垃圾在 ShouldTrack 里已经挡掉。
+        // 过滤在**收集层**做，进来的数据就是干净的 ——
         // 历史存储、播报、长期统计都不用再各写一遍过滤。
-        if (!config.CollectAllLoot)
+        if (!config.ShouldTrack(entry.ItemId, entry.ItemName))
         {
-            var baseId = Items.ItemCatalog.ToBaseId(entry.ItemId);
-
-            if (LootFilter.IsIgnorableHq(entry.ItemId)
-                || LootFilter.IsJunk(baseId, entry.ItemName))
-            {
-                return;
-            }
-        }
-
-        if (!config.IsItemEnabled(entry.ItemId))
-        {
-            log.Debug("[TreasureLedger] 已关闭物品，跳过：{Item}", entry.ItemName);
+            log.Debug("[TreasureLedger] 不在统计范围，跳过：{Item}", entry.ItemName);
             return;
         }
 

@@ -83,15 +83,6 @@ public sealed class Configuration : IPluginConfiguration
     public bool EnableLogProbe { get; set; } = false;
 
     /// <summary>
-    /// 收集全部掉落（含碎晶/晶簇/魔晶石/HQ 垃圾）。
-    ///
-    /// 默认 false —— 只记值得记账的东西。
-    /// 打开后所有掉落都进统计，包括一趟 400 个土之晶簇那种，
-    /// 统计表会变得非常乱，只建议排查问题时临时开。
-    /// </summary>
-    public bool CollectAllLoot { get; set; } = false;
-
-    /// <summary>
     /// 仅本地预览频道输出。
     /// 关闭后走 IChatGui.Print(XivChatEntry)，由 Type 指定频道（官方安全封装）。
     /// </summary>
@@ -109,7 +100,48 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>传送提醒与自动确认配置。</summary>
     public Teleport.TeleportConfig Teleport { get; set; } = new();
 
+    /// <summary>这件物品是否纳入统计。</summary>
     public bool IsItemEnabled(uint itemId) => !DisabledItemIds.Contains(itemId);
+
+    /// <summary>
+    /// 这件物品是否应该进入账本 —— **唯一的判定入口**。
+    ///
+    /// 规则只有一条，不给用户选：
+    ///   「物品」页勾选的才统计，没勾选的不统计。
+    /// 这和 Triggernometry XML 的口径一致 —— 它本来就只认白名单。
+    ///
+    /// HQ 物品一律不算（挖宝掉的 HQ 材料半成品没有意义，
+    /// 而且它们的 ID 带 +1,000,000 偏移，和普通物品混在一起只会更乱）。
+    ///
+    /// 所有地方（收集层、播报、本次统计、掉落明细、长期统计、历史清理）
+    /// 都必须走这里，不然会出现「面板上取消了勾选，长期统计里还在」这种对不上的情况。
+    /// </summary>
+    public bool ShouldTrack(uint itemId, string? itemName = null)
+    {
+        if (itemId == 0) return false;
+
+        // HQ 一直不算
+        if (Loot.LootFilter.IsIgnorableHq(itemId)) return false;
+
+        var baseId = Items.ItemCatalog.ToBaseId(itemId);
+
+        // 必须在清单里，且勾选着
+        var inList = IsInTrackedList(itemId) || IsInTrackedList(baseId);
+        if (!inList) return false;
+
+        return IsItemEnabled(itemId) && IsItemEnabled(baseId);
+    }
+
+    /// <summary>这件物品是否在内置或自定义清单里（不管有没有勾选）。</summary>
+    public bool IsInTrackedList(uint itemId)
+    {
+        if (Items.TrackedItems.FindBuiltin(itemId) is not null) return true;
+
+        foreach (var c in CustomItems)
+            if (c.ItemId == itemId) return true;
+
+        return false;
+    }
 
     public void ToggleItem(uint itemId)
     {

@@ -1,0 +1,206 @@
+using System;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+
+namespace TreasureLedger.UI;
+
+/// <summary>
+/// 统一的排版组件。
+///
+/// 为什么需要：之前每个设置页各写各的 Spacing/Separator/TextDisabled，
+/// 结果有的地方空一行有的空三行，有的分组有标题有的没有，
+/// 一整页看下来找不到重点 —— 视觉上就是「乱」。
+///
+/// 这里把「分组标题 + 说明 + 内容」定成一种固定的样子，全插件统一调用：
+///
+///   ▎发送频道
+///     收到查询时，按这个频道回复
+///     [内容…]
+///
+/// 左侧竖条 + 加粗标题给出视觉锚点，说明文字统一用暗色小字，
+/// 组与组之间固定留白，不用再各自拍脑袋加 Spacing。
+/// </summary>
+public static class UiKit
+{
+    // 配色统一从这里取，别处不要再自己写 Vector4
+    public static readonly Vector4 TextNormal = new(0.92f, 0.92f, 0.92f, 1f);
+    public static readonly Vector4 TextMuted = new(0.62f, 0.62f, 0.65f, 1f);
+    public static readonly Vector4 Accent = new(0.45f, 0.72f, 1f, 1f);
+    public static readonly Vector4 Ok = new(0.45f, 0.85f, 0.5f, 1f);
+    public static readonly Vector4 Warn = new(1f, 0.68f, 0.32f, 1f);
+    public static readonly Vector4 Danger = new(0.9f, 0.4f, 0.4f, 1f);
+
+    /// <summary>分组之间的垂直留白。</summary>
+    public static void GroupGap() => ImGui.Dummy(new Vector2(0, 10));
+
+    /// <summary>
+    /// 开始一个分组：左侧竖条 + 加粗标题。
+    /// 返回值不用管，配对调用 <see cref="EndSection"/> 即可。
+    /// </summary>
+    public static void SectionHeader(string title, string? hint = null)
+    {
+        var drawList = ImGui.GetWindowDrawList();
+        var cursor = ImGui.GetCursorScreenPos();
+        var lineH = ImGui.GetTextLineHeight();
+
+        // 左侧 3px 竖条，给标题一个视觉锚点
+        drawList.AddRectFilled(
+            cursor,
+            new Vector2(cursor.X + 3f, cursor.Y + lineH),
+            ImGui.GetColorU32(Accent),
+            1.5f);
+
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 10f);
+        ImGui.TextColored(TextNormal, title);
+
+        if (!string.IsNullOrEmpty(hint))
+        {
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 10f);
+            ImGui.TextColored(TextMuted, hint);
+        }
+
+        ImGui.Spacing();
+    }
+
+    /// <summary>分组结束：留白 + 细分隔线。</summary>
+    public static void EndSection(bool divider = true)
+    {
+        ImGui.Spacing();
+        if (divider)
+        {
+            var p = ImGui.GetCursorScreenPos();
+            var w = ImGui.GetContentRegionAvail().X;
+            ImGui.GetWindowDrawList().AddLine(
+                p, new Vector2(p.X + w, p.Y),
+                ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.08f)), 1f);
+            ImGui.Dummy(new Vector2(0, 6));
+        }
+    }
+
+    /// <summary>暗色说明文字，自动换行。</summary>
+    public static void Hint(string text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, TextMuted);
+        ImGui.TextWrapped(text);
+        ImGui.PopStyleColor();
+    }
+
+    /// <summary>和控件同行的暗色提示（用于解释当前开关的含义）。</summary>
+    public static void InlineHint(string text)
+    {
+        ImGui.SameLine();
+        ImGui.TextColored(TextMuted, text);
+    }
+
+    /// <summary>警示块：底色淡、文字醒目，用于「开了会有点危险」的开关。</summary>
+    public static void Warning(string text)
+    {
+        var drawList = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
+        var pad = 8f;
+        var width = ImGui.GetContentRegionAvail().X;
+
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width - pad * 2);
+        var textSize = ImGui.CalcTextSize(text, false, width - pad * 2);
+        ImGui.PopTextWrapPos();
+
+        var boxH = textSize.Y + pad * 2;
+
+        drawList.AddRectFilled(
+            start,
+            new Vector2(start.X + width, start.Y + boxH),
+            ImGui.GetColorU32(new Vector4(Warn.X, Warn.Y, Warn.Z, 0.12f)),
+            4f);
+        drawList.AddRectFilled(
+            start,
+            new Vector2(start.X + 3f, start.Y + boxH),
+            ImGui.GetColorU32(Warn),
+            2f);
+
+        ImGui.SetCursorScreenPos(new Vector2(start.X + pad + 4f, start.Y + pad));
+        ImGui.PushStyleColor(ImGuiCol.Text, Warn);
+        ImGui.PushTextWrapPos(start.X + width - pad);
+        ImGui.TextWrapped(text);
+        ImGui.PopTextWrapPos();
+        ImGui.PopStyleColor();
+
+        ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + boxH));
+        ImGui.Dummy(new Vector2(0, 4));
+    }
+
+    /// <summary>状态行：左边标签，右边彩色状态值。</summary>
+    public static void StatusRow(string label, string value, Vector4? color = null)
+    {
+        ImGui.TextColored(TextMuted, label);
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 6f);
+        ImGui.TextColored(color ?? TextNormal, value);
+    }
+
+    /// <summary>主按钮：稍宽、强调色。</summary>
+    public static bool PrimaryButton(string label, float width = 0f)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(Accent.X, Accent.Y, Accent.Z, 0.28f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(Accent.X, Accent.Y, Accent.Z, 0.45f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(Accent.X, Accent.Y, Accent.Z, 0.6f));
+
+        var clicked = ImGui.Button(label, new Vector2(width, 0));
+
+        ImGui.PopStyleColor(3);
+        return clicked;
+    }
+
+    /// <summary>危险按钮：红底，用于删除/清空。</summary>
+    public static bool DangerButton(string label, float width = 0f)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(Danger.X, Danger.Y, Danger.Z, 0.22f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(Danger.X, Danger.Y, Danger.Z, 0.38f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(Danger.X, Danger.Y, Danger.Z, 0.5f));
+
+        var clicked = ImGui.Button(label, new Vector2(width, 0));
+
+        ImGui.PopStyleColor(3);
+        return clicked;
+    }
+
+    /// <summary>统一的二次确认弹窗。返回 true 表示点了确认。</summary>
+    public static bool Confirm(string popupId, string title, string message, string? detail = null,
+        string confirmLabel = "确认", string cancelLabel = "取消")
+    {
+        var confirmed = false;
+
+        if (!ImGui.BeginPopupModal(popupId, ImGuiWindowFlags.AlwaysAutoResize)) return false;
+
+        ImGui.TextColored(TextNormal, title);
+        if (!string.IsNullOrEmpty(message)) Hint(message);
+        if (!string.IsNullOrEmpty(detail)) Hint(detail);
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        if (DangerButton(confirmLabel, 130))
+        {
+            confirmed = true;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button(cancelLabel, new Vector2(130, 0)))
+            ImGui.CloseCurrentPopup();
+
+        ImGui.EndPopup();
+        return confirmed;
+    }
+
+    /// <summary>空状态提示：居中一行暗字。</summary>
+    public static void Empty(string text)
+    {
+        ImGui.Spacing();
+        var avail = ImGui.GetContentRegionAvail().X;
+        var w = ImGui.CalcTextSize(text).X;
+        if (avail > w)
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (avail - w) * 0.5f);
+        ImGui.TextColored(TextMuted, text);
+        ImGui.Spacing();
+    }
+}

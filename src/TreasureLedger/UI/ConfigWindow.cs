@@ -64,14 +64,27 @@ public sealed class ConfigWindow
     public void DrawBody()
     {
         DrawHeader();
-        ImGui.Separator();
 
         if (!ImGui.BeginTabBar("tl-tabs")) return;
 
-        if (ImGui.BeginTabItem("指令")) { DrawCommands(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("频道")) { DrawChannels(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("物品")) { DrawItems(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("统计")) { DrawStats(); ImGui.EndTabItem(); }
+        // 四个标签，按「用户实际会问的问题」分组，
+        // 而不是按代码模块分组。每页内部的区块顺序 =
+        // 常用在上、危险/调试在下。
+        // SetSelected 让「去物品页调整」按钮能真的跳过去。
+        var flags = goItemTabRequested ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+
+        if (ImGui.BeginTabItem("播报")) { DrawBroadcast(); ImGui.EndTabItem(); }
+        if (ImGui.BeginTabItem("物品", flags))
+        {
+            goItemTabRequested = false;
+            DrawItems();
+            ImGui.EndTabItem();
+        }
+        // 切到物品页后立刻复位，不然每次重绘都会强制选中这一页
+        if (goItemTabRequested) goItemTabRequested = false;
+
+        if (ImGui.BeginTabItem("行为")) { DrawBehavior(); ImGui.EndTabItem(); }
+        if (ImGui.BeginTabItem("维护")) { DrawMaintenance(); ImGui.EndTabItem(); }
 
         ImGui.EndTabBar();
     }
@@ -81,53 +94,146 @@ public sealed class ConfigWindow
 
     private void DrawHeader()
     {
-        // 右上角「统计」按钮：设置页也要能一键回统计，
-        // 否则改完设置想看结果又得记指令。
+        // 右上角「统计面板」按钮：设置页也要能一键回统计
         if (OpenStats is not null)
         {
-            const string label = "📊 统计";
-            var w = MathF.Max(ImGui.CalcTextSize(label).X + 16f, 72f);
+            const string label = "统计面板";
+            var w = MathF.Max(ImGui.CalcTextSize(label).X + 20f, 84f);
             var avail = ImGui.GetContentRegionAvail().X;
-            if (avail > w + 40f)
+            if (avail > w + 60f)
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - w);
 
-            if (ImGui.Button($"{label}##open-stats", new Vector2(w, 0)))
+            if (UiKit.PrimaryButton($"{label}##open-stats", w))
                 OpenStats();
 
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("回到统计面板（也可输入 /tl）");
-
-            ImGui.SameLine();
-            ImGui.TextDisabled("/tl");
-            ImGui.NewLine();
         }
 
+        // 当前状态摘要，一行之内说完，不占垂直空间
         var dg = tracker.CurrentDungeon;
-        ImGui.Text($"区域：{(dg?.Name ?? "不在宝库")}　TT={tracker.CurrentTerritory}");
-        ImGui.Text($"金币 {ledger.Gil:n0}　图数 {ledger.MapCount}　洞数 {ledger.VaultCount}　底数 {ledger.BottomCount}");
-
-        if (ImGui.Button("查询到默语"))
-            sendToChat("/e " + ReportFormatter.BuildSummaryLine(ledger));
-        ImGui.SameLine();
-        if (ImGui.Button("重置"))
-            resetLedger();
+        var zone = dg?.Name ?? "不在宝库";
+        ImGui.TextColored(UiKit.TextMuted,
+            $"{zone}　金币 {ledger.Gil:n0}　洞 {ledger.VaultCount}　图 {ledger.MapCount}　底 {ledger.BottomCount}");
     }
 
-    private void DrawCommands()
-    {
-        ImGui.TextDisabled("在聊天栏直接输入这些指令即可触发。哪个频道发的，就回哪个频道。");
-        ImGui.Spacing();
+    // ══════════════════════════════════════════════
+    // 播报：指令 + 频道 + 招募前缀
+    // ══════════════════════════════════════════════
 
-        DrawCommandRow("查询指令", "##q",
+    private void DrawBroadcast()
+    {
+        UiKit.SectionHeader("查询与重置指令", "在聊天栏输入，哪个频道发的就回哪个频道");
+        UiKit.Hint("担心别人记不住，可以用正则一次性覆盖多种写法。");
+
+        DrawCommandRow("查询", "##q",
             config.QueryCommand, v => config.QueryCommand = v,
             config.QueryCommandIsRegex, v => config.QueryCommandIsRegex = v);
 
-        DrawCommandRow("重置指令", "##r",
+        DrawCommandRow("重置", "##r",
             config.ResetCommand, v => config.ResetCommand = v,
             config.ResetCommandIsRegex, v => config.ResetCommandIsRegex = v);
 
+        UiKit.EndSection();
+
+        UiKit.SectionHeader("发送频道");
+
+        var preview = config.ChannelPreviewOnly;
+        if (ImGui.Checkbox("仅本地预览，不真的发到频道", ref preview))
+        {
+            config.ChannelPreviewOnly = preview;
+            setPreview(preview);
+            saveConfig();
+        }
+
+        if (config.ChannelPreviewOnly)
+            UiKit.Hint("输出只显示在你自己的聊天栏，前面会标明本该发到哪个频道。");
+        else
+            UiKit.Warning("已启用真实频道发送。先用小队频道试一次，确认正常再用于挖宝队。");
+
         ImGui.Spacing();
-        ImGui.Separator();
+
+        // 频道多选 + 通讯贝序号，放一起，不再另开一页
+        DrawChannelsInline();
+
+        UiKit.EndSection();
+
+        UiKit.SectionHeader("招募内容", "会跟着统计一起播报");
+        UiKit.Hint("打宝图前把招募贴进来，队伍信息一眼能看到，不用来回翻聊天记录。");
+
+        var rc = recruitTextProvider();
+        ImGui.SetNextItemWidth(-90);
+        if (ImGui.InputText("##recruit", ref rc, 128))
+            setRecruit(rc);
+
+        ImGui.SameLine();
+        if (ImGui.Button("清空##rc", new Vector2(80, 0)))
+            setRecruit(string.Empty);
+
+        UiKit.EndSection(false);
+    }
+
+    /// <summary>
+    /// 频道选择（原「频道」页的全部内容）。
+    /// 并入播报页 —— 频道本来就是「往哪发」，跟播报是一件事。
+    /// </summary>
+    private void DrawChannelsInline()
+    {
+        ImGui.TextColored(UiKit.TextMuted, "响应哪些频道：");
+
+        foreach (var c in Enum.GetValues<ReportChannel>())
+        {
+            var on = config.IsListenChannel(c);
+            if (ImGui.Checkbox($"##ch{(int)c}", ref on))
+            {
+                config.SetListenChannel(c, on);
+                saveConfig();
+                onDataChanged();
+            }
+            ImGui.SameLine();
+            ImGui.Text(Configuration.ChannelName(c));
+
+            // 通讯贝要选序号
+            if (c == ReportChannel.LinkshellLocal && config.IsListenChannel(c))
+            {
+                ImGui.SameLine();
+                ImGui.SetNextItemWidth(60);
+                var idx = config.LocalLinkshellIndices.FirstOrDefault(1);
+                if (ImGui.InputInt($"##ls{(int)c}", ref idx))
+                {
+                    config.LocalLinkshellIndices = new List<int> { Math.Clamp(idx, 1, 8) };
+                    saveConfig();
+                }
+            }
+            else if (c == ReportChannel.CrossWorldLinkshell && config.IsListenChannel(c))
+            {
+                ImGui.SameLine();
+                ImGui.SetNextItemWidth(60);
+                var idx = config.CrossLinkshellIndices.FirstOrDefault(1);
+                if (ImGui.InputInt($"##cwl{(int)c}", ref idx))
+                {
+                    config.CrossLinkshellIndices = new List<int> { Math.Clamp(idx, 1, 8) };
+                    saveConfig();
+                }
+            }
+            else
+            {
+                ImGui.SameLine();
+            }
+        }
+
+        ImGui.Spacing();
+        UiKit.Hint("悄悄话只回给发消息的人，不会群发；自己发的消息会被忽略，避免自问自答。");
+    }
+
+    // ══════════════════════════════════════════════
+    // 行为：重置时机 + 掉落范围
+    // ══════════════════════════════════════════════
+
+    private void DrawBehavior()
+    {
+        UiKit.SectionHeader("自动重置");
+        UiKit.Hint("开始新一趟时自动清零，省得每次都手动输入重置指令。");
 
         var join = config.ResetOnPartyJoin;
         if (ImGui.Checkbox("加入小队 / 开招募时自动重置", ref join))
@@ -136,53 +242,79 @@ public sealed class ConfigWindow
             saveConfig();
         }
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextDisabled("招募内容（会随统计一起播报）");
+        UiKit.EndSection();
 
-        var rc = recruitTextProvider();
-        if (ImGui.InputText("招募", ref rc, 128))
-        {
-            setRecruit(rc);
-        }
+        UiKit.SectionHeader("统计范围", "只统计「物品」页勾选的物品");
+        UiKit.Hint("勾选状态决定一切：没勾的不进账本、不出现在播报里、"
+                   + "也不出现在长期统计里。清单外的掉落（宝图材料、宠物、家具）一概不记。");
+        UiKit.Hint("HQ 物品在任何情况下都不统计 —— 挖宝掉的 HQ 材料半成品没有记账意义。");
+
+        var enabled = ReportFormatter.EffectiveItems(config, catalog)
+            .Count(x => config.IsItemEnabled(x.ItemId));
+        var total = ReportFormatter.EffectiveItems(config, catalog).Count;
+
+        ImGui.Spacing();
+        UiKit.StatusRow("当前勾选：", $"{enabled} / {total} 件",
+            enabled > 0 ? UiKit.Ok : UiKit.Warn);
+
         ImGui.SameLine();
-        if (ImGui.SmallButton("清空"))
+        if (ImGui.SmallButton("去物品页调整##golist"))
         {
-            setRecruit(string.Empty);
+            // 只是提示位置，不强行切标签
+            goItemTabRequested = true;
         }
+
+        UiKit.EndSection(false);
+    }
+
+    /// <summary>点了「去物品页」——由 DrawBody 在下一帧切过去。</summary>
+    private bool goItemTabRequested;
+
+    // ══════════════════════════════════════════════
+    // 维护：清历史 + 调试
+    // ══════════════════════════════════════════════
+
+    private void DrawMaintenance()
+    {
+        UiKit.SectionHeader("历史数据");
+        UiKit.Hint("长期统计是按月分卷存的。改了物品清单之后，旧记录里可能还留着"
+                   + "现在不该统计的东西，点下面清理一次就对齐了。");
+
+        ImGui.Spacing();
+        if (UiKit.DangerButton("清理历史里不符合当前口径的", 240))
+            ImGui.OpenPopup("##confirm-purge");
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("按「物品」页的勾选状态判定，符合的一条不动");
+
+        DrawHistoryPurgePopup();
+
+        if (purgeResult.Length > 0)
+        {
+            ImGui.Spacing();
+            ImGui.TextColored(UiKit.Ok, purgeResult);
+        }
+
+        UiKit.EndSection();
+
+        UiKit.SectionHeader("调试");
+        UiKit.Hint("平时不用管，排查问题才用得上。");
 
         var print = config.PrintLootLocally;
-        if (ImGui.Checkbox("掉落时本地打印（调试）", ref print))
+        if (ImGui.Checkbox("掉落时在聊天栏打印", ref print))
         {
             config.PrintLootLocally = print;
             saveConfig();
         }
 
-        DrawJunkFilter();
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextDisabled("频道发送");
-
-        var preview = config.ChannelPreviewOnly;
-        if (ImGui.Checkbox("仅本地预览（不真的发到频道）", ref preview))
+        var probe = config.EnableLogProbe;
+        if (ImGui.Checkbox("记录 LogMessage 探针", ref probe))
         {
-            config.ChannelPreviewOnly = preview;
-            setPreview(preview);
+            config.EnableLogProbe = probe;
             saveConfig();
         }
 
-        if (config.ChannelPreviewOnly)
-        {
-            ImGui.TextDisabled("输出只显示在你自己的聊天栏，前缀标明目标频道。");
-        }
-        else
-        {
-            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.7f, 0.3f, 1f));
-            ImGui.TextWrapped("⚠ 已启用真实频道发送。走的是 Dalamud 官方 Print(XivChatEntry)，" +
-                              "但请先在安全场景测试一次，确认稳定再用于挖宝。");
-            ImGui.PopStyleColor();
-        }
+        UiKit.EndSection(false);
     }
 
     /// <summary>
@@ -244,172 +376,67 @@ public sealed class ConfigWindow
     }
 
     /// <summary>
-    /// 杂物过滤：默认挡掉碎晶/水晶/晶簇、X型魔晶石、HQ 材料半成品。
-    /// 另外提供一次性清理存量历史里已混进去的杂物。
+    /// 统计范围：白名单（只统计勾选的）/ 全部。
+    /// 另提供一次性清理存量历史里不符合当前口径的记录。
     /// </summary>
-    private void DrawJunkFilter()
-    {
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextDisabled("掉落过滤");
-
-        var all = config.CollectAllLoot;
-        if (ImGui.Checkbox("收集全部掉落（含碎晶/晶簇/魔晶石/HQ 垃圾）", ref all))
-        {
-            config.CollectAllLoot = all;
-            saveConfig();
-        }
-
-        if (config.CollectAllLoot)
-        {
-            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.65f, 0.3f, 1f));
-            ImGui.TextWrapped("⚠ 已开启：一趟宝库会记进上千个晶簇，统计表会非常乱。仅排查问题时临时开。");
-            ImGui.PopStyleColor();
-        }
-        else
-        {
-            ImGui.TextDisabled("已过滤：碎晶/水晶/晶簇、X型魔晶石、HQ 材料与半成品。");
-            ImGui.TextDisabled("与原始 Triggernometry XML 的口径一致（它压根不统计这些）。");
-        }
-
-        DrawHistoryPurge();
-    }
-
-    /// <summary>清理存量历史里已经混进去的杂物。</summary>
-    private void DrawHistoryPurge()
-    {
-        if (OnPurgeHistory is null) return;
-
-        ImGui.Spacing();
-
-        if (ImGui.Button("清理历史里的杂物##purge"))
-            ImGui.OpenPopup("##confirm-purge");
-
-        ImGui.SameLine();
-        ImGui.TextDisabled("只删碎晶/晶簇/魔晶石/HQ 这类，有价值的一条不动");
-
-        if (ImGui.BeginPopupModal("##confirm-purge", ImGuiWindowFlags.AlwaysAutoResize))
-        {
-            ImGui.Text("将从所有历史分卷里删除杂物条目，不可撤销。");
-            ImGui.TextDisabled("（只删碎晶/水晶/晶簇、X型魔晶石、HQ 物品）");
-            ImGui.Spacing();
-            if (ImGui.Button("确认清理", new Vector2(120, 0)))
-            {
-                var stats = OnPurgeHistory();
-                if (stats is not null)
-                    purgeResult = $"已清理 {stats.Value.Partitions} 个分卷，移除 {stats.Value.Removed} 条物品记录";
-                ImGui.CloseCurrentPopup();
-            }
-            ImGui.SameLine();
-            if (ImGui.Button("取消", new Vector2(120, 0)))
-                ImGui.CloseCurrentPopup();
-            ImGui.EndPopup();
-        }
-
-        if (purgeResult.Length > 0)
-        {
-            ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), purgeResult);
-            ImGui.SameLine();
-            if (ImGui.SmallButton("清除提示##clearpurge")) purgeResult = string.Empty;
-        }
-    }
 
     private string purgeResult = string.Empty;
 
     /// <summary>清理历史杂物的回调（由插件注入，返回统计）。</summary>
     public Func<(int Partitions, int Removed)?>? OnPurgeHistory { get; set; }
 
-    private void DrawChannels()
+    /// <summary>清理历史的二次确认弹窗。</summary>
+    private void DrawHistoryPurgePopup()
     {
-        ImGui.TextDisabled("勾选允许响应查询的频道。哪个频道发来，就回哪个频道。");
-        ImGui.Spacing();
+        if (OnPurgeHistory is null) return;
 
-        foreach (var c in Enum.GetValues<ReportChannel>())
-        {
-            var on = config.IsListenChannel(c);
-            if (ImGui.Checkbox($"{Configuration.ChannelName(c)}##ch{(int)c}", ref on))
-            {
-                config.SetListenChannel(c, on);
-                saveConfig();
-            }
-        }
+        var ok = UiKit.Confirm(
+            "##confirm-purge",
+            "确认清理历史？",
+            "会从所有历史分卷里删除不符合当前物品勾选的记录，不可撤销。",
+            "判定标准就是「物品」页的勾选状态；符合的一条不动。",
+            "确认清理");
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextDisabled("通讯贝可以同时挂多个，点格子多选");
+        if (!ok) return;
 
-        DrawLinkshellGrid(
-            "本服贝",
-            config.LocalLinkshellIndices,
-            i => config.LocalLinkshellIndices = i);
-
-        DrawLinkshellGrid(
-            "跨服贝",
-            config.CrossLinkshellIndices,
-            i => config.CrossLinkshellIndices = i);
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextDisabled("悄悄话：只回给发消息的人，自己发的消息会被忽略。");
-    }
-
-    /// <summary>
-    /// 通讯贝多选：1-8 八个格子，点亮表示启用。
-    /// 比滑动条直观，而且允许同时选多个。
-    /// </summary>
-    private void DrawLinkshellGrid(string label, List<int> current, Action<List<int>> setter)
-    {
-        var selected = new HashSet<int>(current);
-
-        ImGui.Text(label);
-        ImGui.SameLine();
-
-        for (var i = 1; i <= 8; i++)
-        {
-            var on = selected.Contains(i);
-
-            if (on)
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.25f, 0.55f, 0.30f, 1f));
-            else
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.25f, 0.25f, 0.28f, 1f));
-
-            if (ImGui.Button($"{i}##{label}{i}", new Vector2(28, 24)))
-            {
-                if (on) selected.Remove(i);
-                else selected.Add(i);
-
-                // 至少留一个，避免全部关掉后无处可发
-                if (selected.Count == 0) selected.Add(i);
-
-                setter(selected.OrderBy(x => x).ToList());
-                saveConfig();
-            }
-
-            ImGui.PopStyleColor();
-
-            if (i < 8) ImGui.SameLine();
-        }
+        var stats = OnPurgeHistory();
+        if (stats is not null)
+            purgeResult = $"已清理 {stats.Value.Partitions} 个分卷，移除 {stats.Value.Removed} 条物品记录";
     }
 
     private void DrawItems()
     {
-        ImGui.TextDisabled("取消勾选 = 不统计。按宝图分类分组。第二列可改统计显示名。");
-        ImGui.Spacing();
+        UiKit.SectionHeader("统计清单", "勾选的才统计，没勾的不进账本");
+        UiKit.Hint("宝图里掉的材料、宠物、家具都不在清单里，本来就不会被统计。"
+                   + "想加新的物品，用下面的表单自己补一条。");
 
-        if (ImGui.Button("全选"))
+        // 统计当前状态
+        var total = TrackedItems.Builtin.Count + config.CustomItems.Count;
+        var enabled = ReportFormatter.EffectiveItems(config, catalog)
+            .Count(x => config.IsItemEnabled(x.ItemId));
+
+        ImGui.Spacing();
+        UiKit.StatusRow("已勾选", $"{enabled} / {total} 件", enabled > 0 ? UiKit.Ok : UiKit.Warn);
+
+        ImGui.SameLine();
+        if (ImGui.SmallButton("全选##selall"))
         {
             config.DisabledItemIds.Clear();
             saveConfig();
+            onDataChanged();
         }
         ImGui.SameLine();
-        if (ImGui.Button("全不选"))
+        if (ImGui.SmallButton("全不选##selnone"))
         {
             config.DisabledItemIds.Clear();
             config.DisabledItemIds.AddRange(TrackedItems.AllIds());
             saveConfig();
+            onDataChanged();
         }
 
+        ImGui.Spacing();
         ImGui.Separator();
+        ImGui.Spacing();
 
         if (!ImGui.BeginChild("tl-items", new Vector2(0, -150), true)) return;
 
@@ -662,21 +689,4 @@ public sealed class ConfigWindow
         resolvedItemName = string.Empty;
     }
 
-    private void DrawStats()
-    {
-        ImGui.TextDisabled("本次会话统计（按来源拆分）");
-        ImGui.Separator();
-
-        if (!ImGui.BeginChild("tl-stats", new Vector2(0, 0), true)) return;
-
-        var any = false;
-        foreach (var line in ReportFormatter.BuildSourceBreakdown(ledger, config, catalog))
-        {
-            ImGui.Text(line);
-            any = true;
-        }
-        if (!any) ImGui.TextDisabled("还没有掉落记录。");
-
-        ImGui.EndChild();
-    }
 }

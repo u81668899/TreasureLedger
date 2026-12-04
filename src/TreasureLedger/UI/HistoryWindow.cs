@@ -178,6 +178,9 @@ public sealed class HistoryWindow
     private string JoinItemParts(IEnumerable<KeyValuePair<uint, int>> items)
     {
         var parts = items
+            // 统一走 ShouldTrack —— 面板上取消勾选的物品这里也不显示，
+            // 否则会出现「物品页取消了勾选，长期统计里还挂着」。
+            .Where(kv => config.ShouldTrack(kv.Key, catalog.GetName(kv.Key)))
             .OrderByDescending(kv => kv.Value)
             .Select(kv => $"{ResolveName(kv.Key)}×{kv.Value}");
 
@@ -220,14 +223,18 @@ public sealed class HistoryWindow
             ImGui.Text($"{r.Gil:n0}");
 
             ImGui.TableNextColumn();
-            var kinds = r.Items.Count;
-            var total = r.Items.Values.Sum();
+            // 计数也要按同一套规则 —— 否则会出现「50种/2000件」但明细只列 3 种
+            var tracked = r.Items
+                .Where(kv => config.ShouldTrack(kv.Key, catalog.GetName(kv.Key)))
+                .ToList();
+            var kinds = tracked.Count;
+            var total = tracked.Sum(kv => kv.Value);
             ImGui.Text($"{kinds}种/{total}件");
 
             if (showItemDetail)
             {
                 ImGui.TableNextColumn();
-                ImGui.TextWrapped(JoinItemParts(r.Items));
+                ImGui.TextWrapped(JoinItemParts(tracked));
             }
         }
 
@@ -277,6 +284,5 @@ public sealed class HistoryWindow
             ImGui.TextWrapped(JoinItemParts(row.Items));
         }
 
-        ImGui.EndTable();
-    }
+        ImGui.EndTable();    }
 }

@@ -132,13 +132,13 @@ public sealed class StatsWindow
 
         if (dg is not null)
         {
-            ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f),
-                $"📍 {dg.Name}　第 {ledger.CurrentRun?.MaxFloor ?? 0} 层");
-            ImGui.TextDisabled($"TerritoryType = {tracker.CurrentTerritory}");
+            ImGui.TextColored(UiKit.Ok, $"📍 {dg.Name}");
+            ImGui.SameLine();
+            ImGui.TextColored(UiKit.TextMuted, $"第 {ledger.CurrentRun?.MaxFloor ?? 0} 层");
         }
         else
         {
-            ImGui.Text($"📍 不在宝库　TerritoryType = {tracker.CurrentTerritory}");
+            ImGui.TextColored(UiKit.TextMuted, "📍 不在宝库");
         }
 
         // 野外判定说明 —— 让用户知道自动投掷到底会不会生效
@@ -149,28 +149,22 @@ public sealed class StatsWindow
 
             if (ok)
             {
-                ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f),
-                    $"自动投掷场景：✅ {treasureContext.LastVerdict}");
+                ImGui.TextColored(UiKit.Ok, $"　 自动投掷：{treasureContext.LastVerdict}");
             }
             else
             {
-                ImGui.TextDisabled($"自动投掷场景：✖ {treasureContext.LastVerdict}");
+                ImGui.TextColored(UiKit.TextMuted, $"　 自动投掷：{treasureContext.LastVerdict}");
             }
 
             if (treasureContext.WildZonesReady)
             {
                 ImGui.SameLine();
-                ImGui.TextDisabled($"　野外宝图地图 {treasureContext.WildZoneCount} 张");
+                ImGui.TextColored(UiKit.TextMuted, $"　野外宝图 {treasureContext.WildZoneCount} 张");
 
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip("当前地图：" + (treasureContext.CurrentZoneName.Length > 0
                         ? treasureContext.CurrentZoneName
                         : $"TT={tracker.CurrentTerritory}"));
-            }
-            else
-            {
-                ImGui.SameLine();
-                ImGui.TextDisabled("　野外宝图地图未加载（只能靠关键词兜底）");
             }
         }
     }
@@ -184,33 +178,30 @@ public sealed class StatsWindow
         void Cell(string label, string value, Vector4 color)
         {
             ImGui.TableNextColumn();
-            ImGui.TextDisabled(label);
+            ImGui.TextColored(UiKit.TextMuted, label);
             ImGui.TextColored(color, value);
         }
 
-        var white = new Vector4(0.95f, 0.95f, 0.95f, 1f);
-        var gold = new Vector4(1f, 0.84f, 0.3f, 1f);
-
-        Cell("金币", $"{ledger.Gil:n0}", gold);
-        Cell("洞数", ledger.VaultCount.ToString(), white);
-        Cell("地图数", ledger.MapCount.ToString(), white);
-        Cell("底数", ledger.BottomCount.ToString(), white);
+        Cell("金币", $"{ledger.Gil:n0}", new Vector4(1f, 0.84f, 0.3f, 1f));
+        Cell("洞数", ledger.VaultCount.ToString(), UiKit.TextNormal);
+        Cell("地图数", ledger.MapCount.ToString(), UiKit.TextNormal);
+        Cell("底数", ledger.BottomCount.ToString(), UiKit.TextNormal);
 
         ImGui.EndTable();
 
         if (!ImGui.BeginTable("tl-counters2", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.SizingStretchSame))
             return;
 
-        Cell("本次掉落总件数", ledger.TotalItems.ToString(), white);
-        Cell("最深楼层", (ledger.CurrentRun?.MaxFloor ?? 0).ToString(), white);
-        Cell("开箱数", (ledger.CurrentRun?.TotalChests ?? 0).ToString(), white);
+        Cell("掉落件数", ledger.TotalItems.ToString(), UiKit.TextNormal);
+        Cell("最深楼层", (ledger.CurrentRun?.MaxFloor ?? 0).ToString(), UiKit.TextNormal);
+        Cell("开箱数", (ledger.CurrentRun?.TotalChests ?? 0).ToString(), UiKit.TextNormal);
 
         ImGui.EndTable();
     }
 
     private void DrawActions()
     {
-        if (ImGui.Button("播报到聊天栏##stats"))
+        if (UiKit.PrimaryButton("播报到聊天栏##stats", 130))
         {
             foreach (var line in ReportFormatter.BuildFullReport(
                          ledger, config, string.Empty, catalog, mobSummaryProvider?.Invoke()))
@@ -220,7 +211,7 @@ public sealed class StatsWindow
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("复制统计##copy"))
+        if (ImGui.Button("复制##copy", new Vector2(70, 0)))
         {
             var text = string.Join(Environment.NewLine,
                 ReportFormatter.BuildFullReport(ledger, config, string.Empty, catalog, mobSummaryProvider?.Invoke()));
@@ -228,31 +219,18 @@ public sealed class StatsWindow
         }
 
         ImGui.SameLine();
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.5f, 0.18f, 0.18f, 1f));
-        if (ImGui.Button("重置本次统计##reset"))
-        {
+        if (UiKit.DangerButton("重置本次", 90))
             ImGui.OpenPopup("##confirm-reset");
-        }
-        ImGui.PopStyleColor();
 
         // 危险操作要确认，避免手滑清掉一趟的战果
-        if (ImGui.BeginPopupModal("##confirm-reset", ImGuiWindowFlags.AlwaysAutoResize))
+        if (UiKit.Confirm("##confirm-reset", "确认清空本次统计？",
+                "清空后不可恢复。", null, "确认重置"))
         {
-            ImGui.Text("确认清空本次统计？清空后不可恢复。");
-            ImGui.Spacing();
-            if (ImGui.Button("确认重置", new Vector2(120, 0)))
-            {
-                resetLedger();
-                ImGui.CloseCurrentPopup();
-            }
-            ImGui.SameLine();
-            if (ImGui.Button("取消", new Vector2(120, 0)))
-                ImGui.CloseCurrentPopup();
-            ImGui.EndPopup();
+            resetLedger();
         }
 
         ImGui.SameLine();
-        ImGui.TextDisabled($"查询指令：/{config.QueryCommand}");
+        ImGui.TextColored(UiKit.TextMuted, $"聊天查询：/{config.QueryCommand}");
     }
 
     private void DrawShrineTiers()
@@ -292,21 +270,14 @@ public sealed class StatsWindow
     {
         if (ledger.ItemCounts.Count == 0)
         {
-            ImGui.TextDisabled("本次还没有掉落记录。");
-            ImGui.Spacing();
-            ImGui.TextDisabled("进宝库或打宝图怪后会自动累计。");
+            UiKit.Empty("本次还没有掉落记录 —— 进宝库或打宝图怪后会自动累计");
             return;
         }
 
-        ImGui.TextDisabled($"共 {ledger.ItemCounts.Count} 种物品，{ledger.TotalItems} 件");
+        ImGui.TextColored(UiKit.TextMuted,
+            $"共 {ledger.ItemCounts.Count} 种物品，{ledger.TotalItems} 件");
 
-        // 只看关心的：默认隐藏晶体、金币这类杂物
-        var hideJunk = hideJunkItems;
-        if (ImGui.Checkbox("隐藏杂物（水晶/晶簇/金币等）##hidejunk", ref hideJunk))
-            hideJunkItems = hideJunk;
-
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(120);
+        ImGui.SetNextItemWidth(160);
         ImGui.InputTextWithHint("##lootfilter", "过滤名字/ID", ref lootFilter, 64);
 
         ImGui.Spacing();
@@ -333,7 +304,8 @@ public sealed class StatsWindow
             var name = catalog.GetName(id);
             if (name.Length == 0) name = $"#{id}";
 
-            if (hideJunkItems && IsJunk(id)) continue;
+            // 统一走 ShouldTrack：物品页取消勾选的东西这里也不出现
+            if (!config.ShouldTrack(id, name)) continue;
 
             if (lootFilter.Length > 0
                 && !name.Contains(lootFilter, StringComparison.OrdinalIgnoreCase)
@@ -390,16 +362,5 @@ public sealed class StatsWindow
         ImGui.EndTable();
     }
 
-    private bool hideJunkItems = true;
     private string lootFilter = string.Empty;
-
-    /// <summary>这些是挖宝途中的零碎杂物，默认折叠掉，免得把值钱货淹了。</summary>
-    private static bool IsJunk(uint itemId) => itemId switch
-    {
-        1 => true,        // 金币
-        2 or 3 or 4 or 5 or 6 or 7 => true,   // 碎晶
-        8 or 9 or 10 or 11 or 12 or 13 => true, // 水晶
-        14 or 15 or 16 or 17 or 18 or 19 => true, // 晶簇
-        _ => false,
-    };
 }
