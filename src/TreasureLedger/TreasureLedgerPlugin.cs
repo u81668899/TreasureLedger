@@ -296,22 +296,22 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     private void ToggleConfig() => cfgWindow.Toggle();
 
     /// <summary>
-    /// 从统计页跳设置：打开设置、顺手收起统计。
+    /// 从统计页跳设置：只打开设置，**不动统计窗口**。
     ///
-    /// 两个窗口同时糊在屏幕上既挡视线又要手动关，
-    /// 而且用户点「设置」的意图本来就是「离开这里去改点什么」。
+    /// 之前这里顺手把统计关掉了，是错的 ——
+    /// 改设置时经常要对着统计看效果（比如调完投掷策略想看掉落明细），
+    /// 窗口说没就没，还得再敲一次 /tl 找回来。
+    /// 两个窗口各自独立开关，想关自己关。
     /// </summary>
     private void OpenConfigFromStats()
     {
         if (!cfgWindow.IsOpen) cfgWindow.IsOpen = true;
-        statsWindow.IsOpen = false;
     }
 
-    /// <summary>从设置页跳统计：打开统计、收起设置。</summary>
+    /// <summary>从设置页跳统计：只打开统计，不动设置窗口。</summary>
     private void OpenStatsFromConfig()
     {
         if (!statsWindow.IsOpen) statsWindow.IsOpen = true;
-        cfgWindow.IsOpen = false;
     }
 
     private void SaveConfig() => config.Save(pluginInterface);
