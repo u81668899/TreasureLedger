@@ -92,9 +92,6 @@ public sealed class AutoRollWindow
 
     private void DrawBasicSettings(AutoRollConfig cfg)
     {
-        ImGui.TextDisabled("基本设置");
-        ImGui.Spacing();
-
         var onlyCtx = cfg.OnlyInTreasureContext;
         if (ImGui.Checkbox("仅在挖宝场景生效", ref onlyCtx))
         {
@@ -102,37 +99,127 @@ public sealed class AutoRollWindow
             saveConfig();
         }
         ImGui.SameLine();
-        ImGui.TextDisabled("（宝库内 + 野外宝图地图上 + 打怪后一段时间）");
+        ImGui.TextColored(UiKit.TextMuted, "宝库内 + 宝图地图上");
 
-        DrawWildZoneInfo();
+        if (cfg.OnlyInTreasureContext)
+            DrawContextWindowChoice(cfg);
 
-        var window = cfg.TreasureContextMinutes;
-        ImGui.SetNextItemWidth(140);
-        if (ImGui.SliderInt("兜底窗口(分)", ref window, 5, 120))
+        DrawPolicyComboRow("默认策略", "##default", () =>
         {
-            cfg.TreasureContextMinutes = window;
+            var p = cfg.DefaultPolicy;
+            if (!DrawPolicyCombo("", "##default2", ref p, allowDefault: false)) return;
+            cfg.DefaultPolicy = p;
             saveConfig();
-        }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("野外宝图地图判定不依赖这个窗口；\n它只是给「不在宝图地图上但刚打过宝图怪」的情况兜底");
+        }, cfg.DefaultPolicy);
 
-        ImGui.SetNextItemWidth(140);
-        var defaultPolicy = cfg.DefaultPolicy;
-        if (DrawPolicyCombo("默认策略", "##default", ref defaultPolicy, allowDefault: false))
-        {
-            cfg.DefaultPolicy = defaultPolicy;
-            saveConfig();
-        }
-
-        ImGui.SetNextItemWidth(140);
-        var interval = cfg.IntervalMs;
-        if (ImGui.SliderInt("投掷间隔(ms)", ref interval, 100, 2000))
-        {
-            cfg.IntervalMs = interval;
-            saveConfig();
-        }
+        DrawIntervalChoice(cfg);
 
         DrawSignatureOverride(cfg);
+    }
+
+    /// <summary>「标签 + 下拉」一行，省得每处都写一遍 SameLine。</summary>
+    private void DrawPolicyComboRow(string label, string id, Action onChange, RollPolicy current)
+    {
+        ImGui.TextColored(UiKit.TextMuted, label);
+        ImGui.SameLine();
+
+        ImGui.SetNextItemWidth(120);
+        var p = current;
+        if (DrawPolicyCombo("", id, ref p, allowDefault: false))
+            onChange();
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("名单外的物品用这个策略");
+    }
+
+    /// <summary>
+    /// 投掷间隔：固定几档，不用滑块。
+    ///
+    /// 滑块看着灵活，实际很难精确停在某个值上 ——
+    /// 用户想要「500ms」，滑半天只能停在 480/520，还得来回微调。
+    /// 这种参数本来也只有几个合理值，直接给按钮选。
+    /// </summary>
+    private void DrawIntervalChoice(AutoRollConfig cfg)
+    {
+        ImGui.TextColored(UiKit.TextMuted, "投掷间隔");
+        ImGui.SameLine();
+
+        var presets = new (int Ms, string Label)[]
+        {
+            (150, "很快"),
+            (300, "快"),
+            (500, "标准"),
+            (800, "慢"),
+        };
+
+        for (var i = 0; i < presets.Length; i++)
+        {
+            var (ms, label) = presets[i];
+            var selected = cfg.IntervalMs == ms;
+
+            if (selected) ImGui.PushStyleColor(ImGuiCol.Button, UiKit.Accent with { W = 0.45f });
+
+            if (ImGui.Button($"{label}##iv{ms}", new Vector2(64, 0)))
+            {
+                cfg.IntervalMs = ms;
+                saveConfig();
+            }
+
+            if (selected) ImGui.PopStyleColor();
+
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"{ms} 毫秒");
+
+            if (i < presets.Length - 1) ImGui.SameLine();
+        }
+
+        // 配置里是别的值（老配置 / 自定义过）时如实显示
+        var isPreset = presets.Any(x => x.Ms == cfg.IntervalMs);
+        if (!isPreset)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(UiKit.Warn, $"当前 {cfg.IntervalMs}ms");
+        }
+    }
+
+    /// <summary>
+    /// 野外兜底窗口：固定几档。
+    /// 这个参数只在「不在宝图地图上、但刚打过宝图怪」时才有意义，
+    /// 精确到分钟没有价值，给几档就够。
+    /// </summary>
+    private void DrawContextWindowChoice(AutoRollConfig cfg)
+    {
+        ImGui.TextColored(UiKit.TextMuted, "野外兜底");
+        ImGui.SameLine();
+
+        var presets = new (int Min, string Label)[]
+        {
+            (15, "15分"),
+            (30, "30分"),
+            (60, "1小时"),
+            (120, "2小时"),
+        };
+
+        for (var i = 0; i < presets.Length; i++)
+        {
+            var (min, label) = presets[i];
+            var selected = cfg.TreasureContextMinutes == min;
+
+            if (selected) ImGui.PushStyleColor(ImGuiCol.Button, UiKit.Accent with { W = 0.45f });
+
+            if (ImGui.Button($"{label}##cw{min}", new Vector2(64, 0)))
+            {
+                cfg.TreasureContextMinutes = min;
+                saveConfig();
+            }
+
+            if (selected) ImGui.PopStyleColor();
+
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("在野外打过宝图怪之后，这段时间内仍算挖宝场景");
+
+            if (i < presets.Length - 1) ImGui.SameLine();
+        }
     }
 
     /// <summary>自定义特征码输入（游戏更新后自救用）。</summary>
@@ -163,34 +250,18 @@ public sealed class AutoRollWindow
             ImGui.TextDisabled("当前生效：" + roller.ActiveSignature);
     }
 
+    /// <summary>
+    /// 名单模式：只留「按名单投掷」这一个开关。
+    ///
+    /// 之前给了黑白名单两种模式的单选框，实际用起来是多余的选择 ——
+    /// 用户只关心「这件东西要不要、怎么 roll」，不关心底层是白名单还是黑名单。
+    /// 现在固定为：名单内用指定策略，名单外跟默认策略。
+    /// 黑名单语义（名单内一律放弃）改由「把该物品策略设成放弃」表达，效果等价且更直白。
+    /// </summary>
     private void DrawListSettings(AutoRollConfig cfg)
     {
-        ImGui.TextDisabled("名单模式");
-        ImGui.Spacing();
-
-        var mode = cfg.ListMode;
-        if (ImGui.RadioButton("白名单：名单内按指定策略", mode == RollListMode.Whitelist))
-        {
-            cfg.ListMode = RollListMode.Whitelist;
-            saveConfig();
-        }
-        ImGui.SameLine();
-        if (ImGui.RadioButton("黑名单：名单内一律放弃", mode == RollListMode.Blacklist))
-        {
-            cfg.ListMode = RollListMode.Blacklist;
-            saveConfig();
-        }
-
-        if (cfg.ListMode == RollListMode.Whitelist)
-        {
-            ImGui.SetNextItemWidth(140);
-            var wlPolicy = cfg.WhitelistPolicy;
-            if (DrawPolicyCombo("白名单策略", "##wl", ref wlPolicy, allowDefault: false))
-            {
-                cfg.WhitelistPolicy = wlPolicy;
-                saveConfig();
-            }
-        }
+        UiKit.Hint("名单内的物品按各自设定投掷，名单外的跟上面的默认策略。"
+                   + "想让某件东西不 roll，把它加进名单并设成「放弃」。");
     }
 
     private void DrawItemList(AutoRollConfig cfg)
@@ -374,62 +445,6 @@ public sealed class AutoRollWindow
     }
 
     private string lastBulkMessage = string.Empty;
-
-    /// <summary>
-    /// 野外宝图地图判定说明 + 地图清单。
-    /// 判定用的是游戏 TreasureSpot 表，不是猜关键词，这里把依据摊开给人看。
-    /// </summary>
-    private void DrawWildZoneInfo()
-    {
-        var ctx = treasureContext;
-        if (ctx is null) return;
-
-        if (!ctx.WildZonesReady)
-        {
-            ImGui.TextColored(new Vector4(1f, 0.6f, 0.3f, 1f),
-                "野外宝图地图清单未加载，野外只能靠关键词兜底。");
-            return;
-        }
-
-        ImGui.TextDisabled($"野外宝图地图：{ctx.WildZoneCount} 张（源：游戏 TreasureSpot 表）");
-
-        if (!ImGui.TreeNode($"查看地图清单（{ctx.WildZoneCount} 张）##wildzones")) return;
-
-        ImGui.TextDisabled($"当前：TT={ctx.CurrentTerritory}　{(ctx.CurrentZoneName.Length > 0 ? ctx.CurrentZoneName : "—")}");
-        ImGui.Separator();
-
-        var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg
-                    | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp;
-
-        if (ImGui.BeginTable("tl-wildzones", 2, flags, new Vector2(0, 200)))
-        {
-            ImGui.TableSetupScrollFreeze(0, 1);
-            ImGui.TableSetupColumn("地图", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("TerritoryType", ImGuiTableColumnFlags.WidthFixed, 100);
-            ImGui.TableHeadersRow();
-
-            foreach (var (id, name) in ctx.WildZoneList)
-            {
-                ImGui.TableNextRow();
-
-                ImGui.TableNextColumn();
-                // 当前所在地高亮，一眼能看到「我现在算不算挖宝场景」
-                if (id == ctx.CurrentTerritory)
-                    ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), "→ " + name);
-                else
-                    ImGui.TextUnformatted(name);
-
-                ImGui.TableNextColumn();
-                ImGui.TextDisabled(id.ToString());
-            }
-
-            ImGui.EndTable();
-        }
-
-        ImGui.TreePop();
-    }
-
-    /// <summary>策略下拉。返回 true 表示改了。</summary>
     private static bool DrawPolicyCombo(string label, string id, ref RollPolicy policy, bool allowDefault)
     {
         var options = allowDefault

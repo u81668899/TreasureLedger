@@ -70,12 +70,23 @@ public sealed class TabbedWindow : Window
         if (pages.Count == 0) return;
 
         // 标签栏样式：
-        // FramePadding 拉宽 → 中文标签有足够空间，不会被截成「物…」「播…」。
-        // 标签数量少的时候宁可宽一点，也不要为了塞下更多而牺牲可读性。
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(18f, 7f));
+        // FramePadding 给足，中文才有空间。
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(20f, 8f));
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8f, 6f));
 
-        var barOpen = ImGui.BeginTabBar("tabs-" + WindowName);
+        // ⚠️ FittingPolicyScroll 是关键，不能省。
+        //
+        // ImGui 默认是 FittingPolicyResizeDown —— 标签栏会「按可用宽度缩放标签」，
+        // 哪怕空间明明富裕，只要内部算出来的总宽超过一点点，
+        // 它就统一把每个标签收窄，于是中文全变成「统计…」「播报与…」。
+        // 之前两个版本都被这个坑到，还以为是标签太多。
+        //
+        // FittingPolicyScroll 的行为是：标签按内容宽度显示，放不下才出现滚动条。
+        // 名字永远完整，代价只是极窄窗口时需要滚动。
+        const ImGuiTabBarFlags barFlags =
+            ImGuiTabBarFlags.FittingPolicyScroll | ImGuiTabBarFlags.NoTooltip;
+
+        var barOpen = ImGui.BeginTabBar("tabs-" + WindowName, barFlags);
         ImGui.PopStyleVar(2);
 
         if (!barOpen) return;

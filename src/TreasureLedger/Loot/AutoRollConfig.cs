@@ -19,13 +19,19 @@ public enum RollPolicy
     Pass = 3,
 }
 
-/// <summary>黑白名单模式。</summary>
+/// <summary>
+/// 名单模式。
+///
+/// 界面上已不再让用户选（那是多余的选择）。
+/// 语义固定为白名单：名单内按各自策略，名单外跟默认策略。
+/// 枚举本身保留，只为反序列化旧配置时不报错。
+/// </summary>
 public enum RollListMode
 {
-    /// <summary>白名单：名单内用「指定策略」，名单外走默认</summary>
+    /// <summary>白名单（唯一在用的语义）</summary>
     Whitelist = 0,
 
-    /// <summary>黑名单：名单内一律放弃，名单外走默认</summary>
+    /// <summary>旧的黑名单语义，已废弃</summary>
     Blacklist = 1,
 }
 
@@ -52,13 +58,22 @@ public sealed class AutoRollConfig
     /// </summary>
     public int TreasureContextMinutes { get; set; } = 30;
 
-    /// <summary>名单外物品的默认策略。</summary>
+    /// <summary>
+    /// 名单外物品的默认策略。
+    /// </summary>
     public RollPolicy DefaultPolicy { get; set; } = RollPolicy.Greed;
 
-    /// <summary>黑白名单模式。</summary>
+    /// <summary>
+    /// 保留字段以兼容旧配置。
+    ///
+    /// 界面上已经不给用户选黑白名单了 —— 那是多余的选择。
+    /// 现在语义固定为白名单：名单内按各自策略，名单外跟 DefaultPolicy。
+    /// 想「不 roll 某件东西」就把它加进名单设成放弃，比切黑名单更直白。
+    /// 这个字段只为反序列化老配置时不出错而存在，不要再在 UI 里暴露。
+    /// </summary>
     public RollListMode ListMode { get; set; } = RollListMode.Whitelist;
 
-    /// <summary>白名单内物品用的策略。</summary>
+    /// <summary>旧配置兼容字段，已不参与判定。见 <see cref="ListMode"/>。</summary>
     public RollPolicy WhitelistPolicy { get; set; } = RollPolicy.Need;
 
     /// <summary>物品 ID → 单独指定的策略（优先级最高）。</summary>
@@ -116,16 +131,9 @@ public sealed class AutoRollConfig
             return explicitPolicy;
         }
 
-        // 名单判断
-        var inList = ItemPolicies.ContainsKey(itemId);
-
-        return ListMode switch
-        {
-            RollListMode.Whitelist when inList => WhitelistPolicy,
-            RollListMode.Whitelist => DefaultPolicy,
-            RollListMode.Blacklist when inList => RollPolicy.Pass,
-            RollListMode.Blacklist => DefaultPolicy,
-            _ => DefaultPolicy,
-        };
+        // 名单内（但标了「跟默认」）→ 用默认策略；
+        // 名单外 → 也用默认策略。
+        // 也就是说「未单独指定」的一律走 DefaultPolicy，语义最简单。
+        return DefaultPolicy;
     }
 }

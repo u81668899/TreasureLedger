@@ -42,7 +42,10 @@ public sealed class ChatSender : IDisposable
 
     /// <summary>
     /// 仅预览模式：只本地回显，不真发到频道。
-    /// 等用户验证 Print(XivChatEntry) 不崩后再关闭。
+    ///
+    /// 界面上已经不暴露这个开关了（属于调试功能，用户用不到），
+    /// 但字段保留：配置里的 ChannelPreviewOnly 仍然生效，
+    /// 排查问题可以直接改配置文件打开。
     /// </summary>
     public bool PreviewOnly { get; set; } = true;
 

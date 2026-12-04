@@ -20,6 +20,7 @@ public sealed class ConfigWindow
     private readonly Action saveConfig;
     private readonly Action resetLedger;
     private readonly Action<string> sendToChat;
+    /// <summary>旧「仅本地预览」开关的回调，界面上已不再暴露，仅保留签名兼容。</summary>
     private readonly Action<bool> setPreview;
     private readonly Action onDataChanged;
     private readonly Func<string> recruitTextProvider;
@@ -123,19 +124,7 @@ public sealed class ConfigWindow
             config.ResetCommandIsRegex, v => config.ResetCommandIsRegex = v);
 
         UiKit.BlockHeader("发送频道");
-
-        var preview = config.ChannelPreviewOnly;
-        if (ImGui.Checkbox("仅本地预览，不真的发到频道", ref preview))
-        {
-            config.ChannelPreviewOnly = preview;
-            setPreview(preview);
-            saveConfig();
-        }
-
-        if (config.ChannelPreviewOnly)
-            UiKit.Hint("输出只显示在你自己的聊天栏，前面会标明本该发到哪个频道。");
-        else
-            UiKit.Warning("已启用真实频道发送。先用小队频道试一次，确认正常再用于挖宝队。");
+        UiKit.Hint("勾选允许响应查询的频道。哪个频道发来，就回哪个频道。");
 
         ImGui.Spacing();
         DrawChannelsInline();
@@ -159,8 +148,6 @@ public sealed class ConfigWindow
     /// </summary>
     private void DrawChannelsInline()
     {
-        ImGui.TextColored(UiKit.TextMuted, "响应哪些频道：");
-
         foreach (var c in Enum.GetValues<ReportChannel>())
         {
             var on = config.IsListenChannel(c);
@@ -203,7 +190,7 @@ public sealed class ConfigWindow
         }
 
         ImGui.Spacing();
-        UiKit.Hint("悄悄话只回给发消息的人，不会群发；自己发的消息会被忽略，避免自问自答。");
+        UiKit.Hint("悄悄话只回给发消息的人，不会群发；自己发的消息会被忽略。");
     }
 
     // ══════════════════════════════════════════════
