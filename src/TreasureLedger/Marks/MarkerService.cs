@@ -179,20 +179,80 @@ public sealed unsafe class MarkerService
     /// <summary>
     /// 纯本地放标点：直接写 `_fieldMarkers[index]`，不发包。
     ///
-    /// 结构 FieldMarker { Vector3 Position; int X, Y, Z; bool Active; }
-    /// 里面同时存了浮点坐标和整数坐标，两个都要写，
-    /// 否则 UI 可能拿整数那份去画，位置就偏了。
+    /// ══════════════════════════════════════════════════════════
+    /// 偏移依据：对照 PostNamazu（鲶鱼精邮差）的实测实现
+    ///
+    /// 它的 WriteWaymark 写的是一段 0x20 字节的结构：
+    ///   +0x00 float X
+    ///   +0x04 float Y
+    ///   +0x08 float Z
+    ///   +0x10 int   X * 1000     ← 千分位整数坐标
+    ///   +0x14 int   Y * 1000
+    ///   +0x18 int   Z * 1000
+    ///   +0x1C byte  Active
+    ///
+    /// 关键点：**浮点和整数两份坐标都要写**。
+    /// 游戏渲染和某些判定用的是整数那份（*1000），
+    /// 只写浮点的话标点可能不显示，或者位置飘。
+    /// 我第一版就是只写了浮点，所以不确定能不能显示。
+    ///
+    /// 说明：CS 的 FieldMarker 结构字段顺序是
+    ///   Position(Vector3) / X(int) / Y(int) / Z(int) / Active
+    /// 但那是**托管侧的访问器**，底层是固定偏移的 unmanaged 结构。
+    /// 为了和 PostNamazu 的实战结果完全一致，这里用字节级写入，
+    /// 不依赖 CS 的属性映射（避免 FieldOffset 差异带来的错位）。
+    /// ══════════════════════════════════════════════════════════
     /// </summary>
     private bool PlaceFieldMarkerLocal(MarkingController* mc, uint index, Vector3 position)
     {
-        var markers = mc->FieldMarkers;
-        if (index >= markers.Length) return false;
+        if (index >= 8) return false;
 
-        markers[(int)index].Position = position;
-        markers[(int)index].X = (int)MathF.Round(position.X);
-        markers[(int)index].Y = (int)MathF.Round(position.Y);
-        markers[(int)index].Z = (int)MathF.Round(position.Z);
-        markers[(int)index].Active = true;
+        // 取得 FieldMarker 结构的真实步长。
+        // 不能硬编码 0x20 —— 如果 CS 的结构布局和 PostNamazu 那边不同，
+        // 写错偏移会把别的标点数据写坏（甚至写坏相邻内存）。
+        var stride = sizeof(FieldMarker);
+
+        log.Debug("[TreasureLedger] FieldMarker 结构大小 = 0x{Size:X}", stride);
+
+        // PostNamazu 验证过的布局是按 0x20 步长写的。
+        // 若 CS 这边不是 0x20，说明两边的结构定义有差异，
+        // 此时不能用字节偏移硬写，改为按 CS 字段写（至少不会越界）。
+        var span = mc->FieldMarkers;
+        if (index >= span.Length) return false;
+
+        if (stride != 0x20)
+        {
+            // 安全路径：按 CS 的字段写，坐标用千分位填整数份
+            var m = span[(int)index];
+            m.Position = position;
+            m.X = (int)(position.X * 1000f);
+            m.Y = (int)(position.Y * 1000f);
+            m.Z = (int)(position.Z * 1000f);
+            m.Active = true;
+            span[(int)index] = m;
+
+            WaymarkCount++;
+            LastResult = $"标点 {(FieldMark)index} → ({position.X:F0}, {position.Y:F0}, {position.Z:F0})　仅自己"
+                         + $"（结构 0x{stride:X}，走 CS 字段）";
+            log.Debug("[TreasureLedger] {Result}", LastResult);
+            return true;
+        }
+
+        // 命中 PostNamazu 的布局：按字节精确写，两份坐标都填
+        fixed (FieldMarker* p0 = &span[0])
+        {
+            var baseAddr = (byte*)p0 + (int)(index * 0x20);
+
+            *(float*)(baseAddr + 0x00) = position.X;
+            *(float*)(baseAddr + 0x04) = position.Y;
+            *(float*)(baseAddr + 0x08) = position.Z;
+
+            *(int*)(baseAddr + 0x10) = (int)(position.X * 1000f);
+            *(int*)(baseAddr + 0x14) = (int)(position.Y * 1000f);
+            *(int*)(baseAddr + 0x18) = (int)(position.Z * 1000f);
+
+            *(byte*)(baseAddr + 0x1C) = 1;
+        }
 
         WaymarkCount++;
         LastResult = $"标点 {(FieldMark)index} → ({position.X:F0}, {position.Y:F0}, {position.Z:F0})　仅自己";
