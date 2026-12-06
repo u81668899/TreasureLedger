@@ -472,7 +472,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         var points = ShrineWaymarks.ForDungeon(dg.Name);
         if (points is null) return;
 
-        markerService.PlaceFieldMarkers(points);
+        markerService.PlaceFieldMarkers(points, config.Marks.ShrineWaymarksLocalOnly);
         shrineWaymarksPlaced = true;
         log.Information("[TreasureLedger] 已为 {Name} 放置神殿标点", dg.Name);
     }
@@ -492,13 +492,13 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
                     if (!config.Marks.EnableOrderMarks) return;
                     // 顺序怪用固定槽位：洋葱=1 茄子=2 蒜头=3 番茄=4 王后=5
                     if (def.MarkSlot is >= 1 and <= 5)
-                        markerService.MarkObject(gameObjectId, (ObjectMark)(def.MarkSlot - 1));
+                        markerService.MarkObject(gameObjectId, (ObjectMark)(def.MarkSlot - 1), config.Marks.OrderMarksLocalOnly);
                     break;
 
                 case MobCategory.Treasure:
                     if (!config.Marks.EnableTreasureMarks) return;
                     // 金币怪按出现顺序轮转 attack1-5
-                    markerService.MarkObject(gameObjectId, (ObjectMark)(treasureMarkCursor % 5));
+                    markerService.MarkObject(gameObjectId, (ObjectMark)(treasureMarkCursor % 5), config.Marks.TreasureMarksLocalOnly);
                     treasureMarkCursor = (treasureMarkCursor + 1) % 5;
                     break;
             }

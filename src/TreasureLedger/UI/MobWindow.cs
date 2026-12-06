@@ -57,34 +57,47 @@ public sealed class MobWindow
 
         var cfg = config.Marks;
 
+        // 每个开关后面跟一个可见性框：勾 = 仅自己，不勾 = 小队播报。
+        // 头顶标记（前两个）只能本地 —— CS 没暴露发包入口，所以置灰固定。
+        // 地面标点（第三个）两种都能做，默认仅自己。
+
         var order = cfg.EnableOrderMarks;
-        if (UiKit.Option("顺序怪自动标记", ref order,
-                "按怪物种类打固定的本地标记：\n"
-                + "洋葱→1　茄子→2　蒜头→3　番茄→4　王后→5"))
+        var orderLocal = cfg.OrderMarksLocalOnly;
+        if (UiKit.OptionWithVisibility("顺序怪自动标记", ref order, ref orderLocal,
+                "按怪物种类打固定的头顶标记：\n洋葱→1　茄子→2　蒜头→3　番茄→4　王后→5",
+                visibilitySupported: false))
         {
             cfg.EnableOrderMarks = order;
+            cfg.OrderMarksLocalOnly = true;   // 头顶标记只能本地
             saveConfig();
         }
 
         var treasure = cfg.EnableTreasureMarks;
-        if (UiKit.Option("金币怪自动标记", ref treasure,
-                "按出现顺序轮转打攻击标记 1-5，方便集火。"))
+        var treasureLocal = cfg.TreasureMarksLocalOnly;
+        if (UiKit.OptionWithVisibility("金币怪自动标记", ref treasure, ref treasureLocal,
+                "按出现顺序轮转打攻击标记 1-5，方便集火。",
+                visibilitySupported: false))
         {
             cfg.EnableTreasureMarks = treasure;
+            cfg.TreasureMarksLocalOnly = true;
             saveConfig();
         }
 
         var waymark = cfg.EnableShrineWaymarks;
-        if (UiKit.Option("进神殿自动放标点", ref waymark,
-                "进入神殿类宝库时自动放十字四点 A/B/C/D，\n坐标取自 Trigernometry XML。"))
+        var waymarkLocal = cfg.ShrineWaymarksLocalOnly;
+        if (UiKit.OptionWithVisibility("进神殿自动放标点", ref waymark, ref waymarkLocal,
+                "进入神殿类宝库时自动放十字四点 A/B/C/D，\n坐标取自 Trigernometry XML。\n\n"
+                + "仅自己：只写本地内存，队友看不到。\n"
+                + "小队播报：走游戏原生放标点，队友能看到，\n会占用队伍共享的标点位置。"))
         {
             cfg.EnableShrineWaymarks = waymark;
+            cfg.ShrineWaymarksLocalOnly = waymarkLocal;
             saveConfig();
         }
 
         ImGui.Spacing();
-        if (UiKit.ButtonWithTip("清除所有地面标点", "清掉自己放的场地标点，队友看不到。"))
-            marker.ClearFieldMarkers();
+        if (UiKit.ButtonWithTip("清除所有地面标点", "清掉自己放的场地标点。\n按当前的可见性设置清除。"))
+            marker.ClearFieldMarkers(cfg.ShrineWaymarksLocalOnly);
 
         ImGui.SameLine();
         if (UiKit.ButtonWithTip("清除头顶标记", "清掉给怪物打的攻击 1-5 标记，只有自己可见。"))

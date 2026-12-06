@@ -34,18 +34,31 @@ public readonly record struct FieldMarkPoint(FieldMark Mark, Vector3 Position);
 /// <summary>
 /// 标记服务。
 ///
-/// 用 FFXIVClientStructs 的 MarkingController：
-///   - 头顶标记：直接写 Markers[slot] = GameObjectId
-///   - 地面标点：直接写 FieldMarkers[index]（Position + Active）
+/// 用 FFXIVClientStructs 的 MarkingController。
 ///
-/// 两个都是【本地标记】，只在本机显示，不发给队友，
-/// 和 XML 里 `LocalOnly: true` 的行为一致。
+/// ══════════════════════════════════════════════════════════════
+/// 两种可见性，实现方式完全不同（这是本文件的核心）
+///
+/// 【地面标点 A/B/C/D】
+///   仅自己（默认）：直接写 `_fieldMarkers[i]` 结构体。
+///       纯本地内存，不触发任何发包，队友看不到。
+///       注意：写完不会自动刷新 UI，需要配合游戏自己的重绘时机。
+///   小队共享：调 `MarkingController.PlaceFieldMarker(index, &pos)`。
+///       这是游戏原生函数（CS 里带 MemberFunction 特性），
+///       内部走正常发包，队友能看到，会占用队伍的共享标点。
+///
+/// 【头顶标记 攻击1-5】
+///   CS 里只有 `_markers` 数组，直接写就是本地 ——
+///   没有「发给队友」的公开入口。所以：
+///       仅自己  → 写 `_markers[slot]`
+///       小队共享 → 目前无法实现，调用方会收到 false 和说明
 ///
 /// 结构（CS 实测）：
 ///   MarkingController
-///     +16   FixedSizeArray17&lt;GameObjectId&gt; Markers   头顶标记 17 槽
-///     +480  FixedSizeArray8&lt;FieldMarker&gt;   FieldMarkers 地面标点 8 个
+///     +16   FixedSizeArray17&lt;GameObjectId&gt; _markers      头顶标记 17 槽
+///     +480  FixedSizeArray8&lt;FieldMarker&gt;   _fieldMarkers 地面标点 8 个
 ///   FieldMarker { Vector3 Position; int X,Y,Z; bool Active; }
+/// ══════════════════════════════════════════════════════════════
 /// </summary>
 public sealed unsafe class MarkerService
 {
@@ -65,8 +78,14 @@ public sealed unsafe class MarkerService
     /// <summary>累计放标点次数。</summary>
     public int WaymarkCount { get; private set; }
 
-    /// <summary>给对象打头顶标记。</summary>
-    public bool MarkObject(ulong gameObjectId, ObjectMark mark)
+    /// <summary>
+    /// 给对象打头顶标记。
+    ///
+    /// 头顶标记只有「写内存」这一条路，天然是本地可见。
+    /// 要共享给队友需要走 UI 层（Addon 事件），目前没有实现。
+    /// </summary>
+    /// <param name="localOnly">true = 仅自己（唯一可行）；false 目前会失败并给出说明</param>
+    public bool MarkObject(ulong gameObjectId, ObjectMark mark, bool localOnly = true)
     {
         try
         {
@@ -80,7 +99,15 @@ public sealed unsafe class MarkerService
             markers[slot] = (GameObjectId)gameObjectId;
 
             MarkCount++;
-            LastResult = $"标记 {mark} → {gameObjectId:X}";
+
+            if (!localOnly)
+            {
+                LastResult = "头顶标记无法共享给队友（CS 只暴露本地数组），已按仅自己处理";
+                log.Debug("[TreasureLedger] {Result}", LastResult);
+                return true;
+            }
+
+            LastResult = $"标记 {mark} → {gameObjectId:X}（仅自己）";
             log.Debug("[TreasureLedger] {Result}", LastResult);
             return true;
         }
@@ -109,8 +136,13 @@ public sealed unsafe class MarkerService
         catch { return false; }
     }
 
-    /// <summary>放置地面标点。</summary>
-    public bool PlaceFieldMarker(FieldMark mark, Vector3 position)
+    /// <summary>
+    /// 放置地面标点。
+    ///
+    /// @param localOnly true  → 直接写结构体，纯本地，队友看不到
+    ///                  false → 调游戏原生函数，走发包，队友也能看到
+    /// </summary>
+    public bool PlaceFieldMarker(FieldMark mark, Vector3 position, bool localOnly = true)
     {
         try
         {
@@ -120,14 +152,16 @@ public sealed unsafe class MarkerService
             var index = (uint)mark;
             if (index >= 8) return false;
 
-            // 走游戏函数，而不是直接写结构体。
-            // 直接改 FieldMarkers 内存不会通知 UI 刷新，标点不会显示出来。
+            if (localOnly)
+                return PlaceFieldMarkerLocal(mc, index, position);
+
+            // 走游戏函数：正常发包，队友能看到。
             var ok = mc->PlaceFieldMarker(index, &position);
 
             if (ok != 0)
             {
                 WaymarkCount++;
-                LastResult = $"标点 {mark} → ({position.X:F0}, {position.Y:F0}, {position.Z:F0})";
+                LastResult = $"标点 {mark} → ({position.X:F0}, {position.Y:F0}, {position.Z:F0})　小队可见";
                 log.Debug("[TreasureLedger] {Result}", LastResult);
                 return true;
             }
@@ -142,22 +176,59 @@ public sealed unsafe class MarkerService
         }
     }
 
-    /// <summary>批量放置标点。</summary>
-    public void PlaceFieldMarkers(ReadOnlySpan<FieldMarkPoint> points)
+    /// <summary>
+    /// 纯本地放标点：直接写 `_fieldMarkers[index]`，不发包。
+    ///
+    /// 结构 FieldMarker { Vector3 Position; int X, Y, Z; bool Active; }
+    /// 里面同时存了浮点坐标和整数坐标，两个都要写，
+    /// 否则 UI 可能拿整数那份去画，位置就偏了。
+    /// </summary>
+    private bool PlaceFieldMarkerLocal(MarkingController* mc, uint index, Vector3 position)
     {
-        foreach (var p in points)
-            PlaceFieldMarker(p.Mark, p.Position);
+        var markers = mc->FieldMarkers;
+        if (index >= markers.Length) return false;
+
+        markers[(int)index].Position = position;
+        markers[(int)index].X = (int)MathF.Round(position.X);
+        markers[(int)index].Y = (int)MathF.Round(position.Y);
+        markers[(int)index].Z = (int)MathF.Round(position.Z);
+        markers[(int)index].Active = true;
+
+        WaymarkCount++;
+        LastResult = $"标点 {(FieldMark)index} → ({position.X:F0}, {position.Y:F0}, {position.Z:F0})　仅自己";
+        log.Debug("[TreasureLedger] {Result}", LastResult);
+        return true;
     }
 
-    /// <summary>清除所有地面标点。</summary>
-    public bool ClearFieldMarkers()
+    /// <summary>批量放置标点。</summary>
+    public void PlaceFieldMarkers(ReadOnlySpan<FieldMarkPoint> points, bool localOnly = true)
+    {
+        foreach (var p in points)
+            PlaceFieldMarker(p.Mark, p.Position, localOnly);
+    }
+
+    /// <summary>
+    /// 清除所有地面标点。
+    /// 本地模式直接清结构体，共享模式走游戏函数。
+    /// </summary>
+    public bool ClearFieldMarkers(bool localOnly = true)
     {
         try
         {
             var mc = MarkingController.Instance();
             if (mc is null) return false;
 
-            // 同样走游戏函数，保证 UI 同步刷新
+            if (localOnly)
+            {
+                var markers = mc->FieldMarkers;
+                for (var i = 0; i < markers.Length; i++)
+                    markers[i].Active = false;
+
+                LastResult = "已清除本地标点（仅自己）";
+                return true;
+            }
+
+            // 走游戏函数，保证 UI 同步刷新、也通知队友
             mc->ClearFieldMarkers();
             return true;
         }

@@ -391,6 +391,69 @@ public static class UiKit
         }
     }
 
+    /// <summary>
+    /// 「开关 + 可见性」组合行。
+    ///
+    /// 左边是功能开关，右边紧跟一个可见性小框：
+    ///   勾选 → 仅自己
+    ///   不勾 → 小队播报
+    ///
+    /// 这种「一个功能 + 一个紧随其后的范围框」在 BMR 里很常见
+    /// （比如某个功能 + 「仅自己/全队」），比单独再开一节说明清楚得多。
+    ///
+    /// @param enabled 功能总开关
+    /// @param localOnly 可见性：true = 仅自己，false = 小队播报
+    /// @return 是否有任一项被改动
+    /// </summary>
+    public static bool OptionWithVisibility(string label, ref bool enabled, ref bool localOnly,
+        string tooltip, string localLabel = "仅自己", string publicLabel = "小队播报",
+        bool visibilitySupported = true)
+    {
+        var changed = ImGui.Checkbox(label, ref enabled);
+
+        if (ImGui.IsItemHovered())
+            DelayedTooltip(label, tooltip);
+
+        ImGui.SameLine();
+
+        // 功能关掉时，可见性选择没有意义，置灰但仍占位（避免布局跳动）
+        ImGui.BeginDisabled(!enabled || !visibilitySupported);
+
+        // 用一个勾选框表达二选一：勾 = 仅自己
+        var local = localOnly;
+        if (ImGui.Checkbox($"##{label}visibility", ref local))
+        {
+            localOnly = local;
+            changed = true;
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            DelayedTooltip(label + "vis",
+                visibilitySupported
+                    ? (localOnly
+                        ? "当前：仅自己可见。\n只在你的屏幕上显示，不给队友发包。"
+                        : "当前：小队播报。\n队友也能看到这个标记。")
+                    : "头顶标记只能本地显示 ——\nCS 没有暴露发包给队友的接口，\n所以这里固定为仅自己。");
+        }
+
+        ImGui.SameLine();
+
+        if (!visibilitySupported)
+        {
+            ImGui.TextColored(TextMuted, "仅自己（固定）");
+        }
+        else
+        {
+            ImGui.TextColored(localOnly ? TextMuted : Warn,
+                localOnly ? localLabel : publicLabel);
+        }
+
+        ImGui.EndDisabled();
+
+        return changed;
+    }
+
     /// <summary>空状态提示：居中一行暗字。</summary>
     public static void Empty(string text)
     {
