@@ -246,4 +246,168 @@ public static class UiKit
         ImGui.TextColored(TextMuted, text);
         ImGui.Spacing();
     }
+
+    // ══════════════════════════════════════════════
+    // 分栏导航（学 DR / BMR 的做法）
+    // ══════════════════════════════════════════════
+
+    /// <summary>
+    /// 左侧目录 + 右侧内容的两栏布局。
+    ///
+    /// 为什么需要它：
+    /// 内容一多，一路往下平铺就是「乱」—— 用户找不到东西，也看不出层次。
+    /// DR 和 BMR 的做法都是「左边一列目录，右边只显示当前那一节」，
+    /// 屏幕上永远只有一块内容，这是最省心的组织方式。
+    ///
+    /// 用法：
+    /// <code>
+    /// UiKit.BeginTwoPane("mypage", 150f);
+    /// UiKit.PaneNav(() => {
+    ///     if (UiKit.SidebarItem("第一项", cur == 0)) cur = 0;
+    ///     if (UiKit.SidebarItem("第二项", cur == 1)) cur = 1;
+    /// });
+    /// UiKit.PaneBody(() => {
+    ///     // 只画 cur 对应的内容
+    /// });
+    /// UiKit.EndTwoPane();
+    /// </code>
+    /// </summary>
+    /// <summary>
+    /// 左侧目录栏（分栏布局的起点）。
+    ///
+    /// 用 ImGui 的 table 做两栏，而不是两个 BeginChild 拼 ——
+    /// 两个子窗口会互相抢「剩余高度」，导致同一窗口里的标签栏被顶出去
+    /// （这个坑踩过两次）。table 的列高度由内容自己决定，不会抢空间。
+    ///
+    /// 用法：
+    /// <code>
+    /// UiKit.BeginTwoPane("mypage", 132f);
+    /// UiKit.PaneNav(() => {
+    ///     if (UiKit.SidebarItem("第一项", cur == 0)) cur = 0;
+    /// });
+    /// UiKit.PaneBody(() => {
+    ///     // 画内容
+    /// });
+    /// UiKit.EndTwoPane();
+    /// </code>
+    /// </summary>
+    public static void BeginTwoPane(string id, float navWidth = 132f)
+    {
+        ImGui.BeginTable(id, 2,
+            ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoBordersInBody);
+
+        ImGui.TableSetupColumn("nav", ImGuiTableColumnFlags.WidthFixed, navWidth);
+        ImGui.TableSetupColumn("body", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableNextRow();
+    }
+
+    /// <summary>第一列：目录。</summary>
+    public static void PaneNav(Action draw)
+    {
+        ImGui.TableNextColumn();
+        draw();
+    }
+
+    /// <summary>第二列：内容。</summary>
+    public static void PaneBody(Action draw)
+    {
+        ImGui.TableNextColumn();
+        draw();
+    }
+
+    public static void EndTwoPane() => ImGui.EndTable();
+
+    /// <summary>
+    /// 目录项列表容器。
+    ///
+    /// ⚠️ 高度必须**算准**，少了就会出现滚动条。
+    /// 之前调用方传 `项数 * 26 + 12` 这种拍脑袋的值，
+    /// 而 SidebarItem 的真实高度是 `GetTextLineHeight() + 12`，
+    /// 再加上每项之间的 ItemSpacing，两项就撑爆了 → 冒出滚动条。
+    ///
+    /// 现在统一用 <see cref="NavListHeight"/> 算，调用方不要再手估。
+    /// </summary>
+    public static void BeginNavList(string id, int itemCount)
+    {
+        // ⚠️ 必须显式禁用纵向滚动条。
+        //
+        // 即便算准了高度，浮点误差 / 不同字号下仍可能差一两像素，
+        // ImGui 就会给一个滚动条，视觉上很脏（一个只有两项的列表还带滚动条）。
+        // 目录项本来就是固定的几项，不需要滚动。
+        ImGui.BeginChild(id, new Vector2(0, NavListHeight(itemCount)), true,
+            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+    }
+
+    /// <summary>
+    /// 目录容器的准确高度：项数 × (行高 + 12) + 项间距 + 内边距。
+    /// 多留 4px 余量，避免浮点误差导致最后一像素触发滚动条。
+    /// </summary>
+    public static float NavListHeight(int itemCount)
+    {
+        var lineH = ImGui.GetTextLineHeight() + 12f;
+        var spacing = ImGui.GetStyle().ItemSpacing.Y;
+        var padding = ImGui.GetStyle().WindowPadding.Y * 2f;
+
+        return itemCount * (lineH + spacing) + padding + 4f;
+    }
+
+    public static void EndNavList() => ImGui.EndChild();
+
+    /// <summary>
+    /// 目录项。选中时左侧有强调色竖条 + 背景高亮。
+    /// 返回 true 表示这一项被点了。
+    /// </summary>
+    public static bool SidebarItem(string label, bool selected)
+    {
+        var drawList = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
+        var height = ImGui.GetTextLineHeight() + 12f;
+        var width = ImGui.GetContentRegionAvail().X;
+        var id = ImGui.GetID(label);
+
+        // 整行可点区域
+        ImGui.InvisibleButton($"##nav{label}", new Vector2(width, height));
+        var hovered = ImGui.IsItemHovered();
+        var clicked = ImGui.IsItemClicked();
+
+        // 背景
+        if (selected)
+        {
+            drawList.AddRectFilled(start, new Vector2(start.X + width, start.Y + height),
+                ImGui.GetColorU32(new Vector4(Accent.X, Accent.Y, Accent.Z, 0.20f)), 4f);
+            drawList.AddRectFilled(start, new Vector2(start.X + 3f, start.Y + height),
+                ImGui.GetColorU32(Accent), 2f);
+        }
+        else if (hovered)
+        {
+            drawList.AddRectFilled(start, new Vector2(start.X + width, start.Y + height),
+                ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.06f)), 4f);
+        }
+
+        // 文字
+        var textPos = new Vector2(start.X + 12f, start.Y + (height - ImGui.GetTextLineHeight()) * 0.5f);
+        drawList.AddText(textPos, ImGui.GetColorU32(selected ? Accent : TextNormal), label);
+
+        return clicked;
+    }
+
+
+    /// <summary>
+    /// 顶部搜索框（学 BMR 的 _searchText）。
+    /// 返回当前输入，调用方自己过滤。
+    /// </summary>
+    public static string SearchBox(ref string text, string hint = "搜索…", float width = 200f)
+    {
+        ImGui.SetNextItemWidth(width);
+        ImGui.InputTextWithHint("##search", hint, ref text, 64);
+
+        if (text.Length > 0)
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton("清除##clearsearch"))
+                text = string.Empty;
+        }
+
+        return text;
+    }
 }

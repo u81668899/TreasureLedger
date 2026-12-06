@@ -113,6 +113,11 @@ public sealed class ConfigWindow
     // 播报：指令 + 频道 + 招募前缀
     // ══════════════════════════════════════════════
 
+    /// <summary>
+    /// 播报页：指令 + 频道 + 招募 + 重置时机。
+    /// 重置时机併进来是因为它属于「什么时候播报」的一部分，
+    /// 单独占一个标签太浪费。
+    /// </summary>
     public void DrawBroadcast()
     {
         UiKit.BlockHeader("查询与重置指令", "聊天栏输入，哪个频道发的就回哪个频道");
@@ -143,6 +148,16 @@ public sealed class ConfigWindow
         ImGui.SameLine();
         if (ImGui.Button("清空##rc", new Vector2(80, 0)))
             setRecruit(string.Empty);
+
+        UiKit.BlockHeader("自动重置", "开始新一趟时自动清零");
+
+        var join = config.ResetOnPartyJoin;
+        if (ImGui.Checkbox("加入小队 / 开招募时自动重置", ref join))
+        {
+            config.ResetOnPartyJoin = join;
+            saveConfig();
+        }
+        UiKit.Hint("省得每次都手动输入重置指令。");
     }
 
     /// <summary>
@@ -196,39 +211,6 @@ public sealed class ConfigWindow
         UiKit.Hint("悄悄话只回给发消息的人，不会群发；自己发的消息会被忽略。");
     }
 
-    // ══════════════════════════════════════════════
-    // 行为：重置时机 + 掉落范围
-    // ══════════════════════════════════════════════
-
-    public void DrawBehavior()
-    {
-        UiKit.BlockHeader("自动重置", "开始新一趟时自动清零");
-        UiKit.Hint("省得每次都手动输入重置指令。");
-
-        var join = config.ResetOnPartyJoin;
-        if (ImGui.Checkbox("加入小队 / 开招募时自动重置", ref join))
-        {
-            config.ResetOnPartyJoin = join;
-            saveConfig();
-        }
-
-        UiKit.BlockHeader("统计范围", "只统计「统计清单」页勾选的物品");
-        UiKit.Hint("勾选状态决定一切：没勾的不进账本、不出现在播报里、"
-                   + "也不出现在长期统计里。清单外的掉落（宝图材料、宠物、家具）一概不记。"
-                   + "HQ 物品在任何情况下都不统计。");
-
-        var items = ReportFormatter.EffectiveItems(config, catalog);
-        var enabled = items.Count(x => config.IsItemEnabled(x.ItemId));
-
-        ImGui.Spacing();
-        UiKit.StatusRow("当前勾选", $"{enabled} / {items.Count} 件",
-            enabled > 0 ? UiKit.Ok : UiKit.Warn);
-
-        ImGui.SameLine();
-        if (ImGui.SmallButton("去统计清单调整##golist"))
-            OnRequestPage?.Invoke("统计清单");
-    }
-
     /// <summary>请求外层标签栏跳到某一页（由插件注入）。</summary>
     public Action<string>? OnRequestPage { get; set; }
 
@@ -236,11 +218,41 @@ public sealed class ConfigWindow
     // 维护：清历史 + 调试
     // ══════════════════════════════════════════════
 
+    /// <summary>
+    /// 维护页：左侧目录分「历史数据 / 日志」。
+    /// 两者性质差得远（一个是危险操作，一个是调试开关），混在一列容易误点。
+    /// </summary>
     public void DrawMaintenance()
     {
+        UiKit.BeginTwoPane("##maint-pane", 150f);
+
+        UiKit.PaneNav(() =>
+        {
+            UiKit.BeginNavList("##maint-nav", 2);
+
+            if (UiKit.SidebarItem("历史数据", maintSection == 0)) maintSection = 0;
+            if (UiKit.SidebarItem("日志与打印", maintSection == 1)) maintSection = 1;
+
+            UiKit.EndNavList();
+        });
+
+        UiKit.PaneBody(() =>
+        {
+            if (maintSection == 0) DrawHistorySection();
+            else DrawLogSection();
+        });
+
+        UiKit.EndTwoPane();
+    }
+
+    private int maintSection = 0;
+
+    private void DrawHistorySection()
+    {
         UiKit.BlockHeader("历史数据", "长期统计按月分卷存储");
-        UiKit.Hint("改了统计清单之后，旧记录里可能还留着现在不该统计的东西，"
-                   + "点下面清理一次就对齐了。");
+
+        UiKit.Hint("长期统计存在 pluginConfigs/TreasureLedger/history/ 下，一个月一个文件。");
+        UiKit.Hint("改了统计清单之后，旧记录里可能还留着现在不该统计的东西，清理一次就对齐了。");
 
         ImGui.Spacing();
         if (UiKit.DangerButton("清理历史里不符合当前口径的", 250))
@@ -256,7 +268,10 @@ public sealed class ConfigWindow
             ImGui.Spacing();
             ImGui.TextColored(UiKit.Ok, purgeResult);
         }
+    }
 
+    private void DrawLogSection()
+    {
         UiKit.BlockHeader("日志与打印");
         UiKit.Hint("平时不用管，排查问题才用得上。");
 
@@ -273,6 +288,8 @@ public sealed class ConfigWindow
             config.EnableLogProbe = probe;
             saveConfig();
         }
+
+        UiKit.Hint("探针会把收到的每条系统消息写进 logprobe.tsv，用于校准日志 ID。");
     }
 
     /// <summary>

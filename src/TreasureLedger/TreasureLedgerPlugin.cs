@@ -70,6 +70,8 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     private readonly MobWindow mobPage;
     private readonly TeleportWindow teleportPage;
     private readonly DebugWindow debugPage;
+    private readonly AutomationPage automationPage;
+    private readonly MarkTeleportPage markTeleportPage;
     private readonly StatsWindow statsPage;
     private readonly TabbedWindow statsWindow;
     private readonly TabbedWindow cfgWindow;
@@ -195,6 +197,10 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         teleportPage = new TeleportWindow(config, teleportConfirm, treasureParty, SaveConfig);
         debugPage = new DebugWindow(addonDumper, commandExecutor, dutyExiter);
 
+        // 页内再分一层的组合页（学 DR/BMR 的左侧目录）
+        automationPage = new AutomationPage(autoRollWindow, autoExitPage);
+        markTeleportPage = new MarkTeleportPage(mobPage, teleportPage);
+
         // ── 统计窗口（/tl）──
         // 只读看板：本次统计 / 掉落明细 / 长期统计
         // openSettings 用 lambda 延迟取 cfgWindow —— 此刻它还没构造，
@@ -221,46 +227,19 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         statsWindow.HeaderButton = statsPage.DrawHeaderSettingsButton;
 
         // ── 设置窗口（/tlcfg）──
-        // 5 个标签。之前拆成 9 个，中文名被挤成「物…」「播…」，比之前更糟 ——
-        // 标签数量不是越多越好，相近的功能必须并在一页里，
-        // 页内用 UiKit.BlockHeader 做出明显分区。
-        cfgWindow = new TabbedWindow("挖宝会计 · 设置###tl-cfg", new Vector2(920, 640), new Vector2(520, 360));
+        // 学 DR / BMR 的组织方式：
+        //   · 顶层标签按「功能大类」分，一屏放得下、名字完整
+        //   · 页内内容多的，用左侧目录再分一层（AutomationPage / MarkTeleportPage）
+        // 之前为了压缩标签数量，把投掷和退出硬塞一页、标记和传送硬塞一页，
+        // 结果每页都又长又杂 —— 那是为了省标签而牺牲可读性，本末倒置。
+        cfgWindow = new TabbedWindow("挖宝会计 · 设置###tl-cfg", new Vector2(940, 660), new Vector2(560, 400));
 
         cfgWindow.Add("统计清单", () => configWindow.DrawItems());
-
-        cfgWindow.Add("播报与行为", () =>
-        {
-            configWindow.DrawBroadcast();
-            UiKit.BlockHeader("行为");
-            configWindow.DrawBehavior();
-        });
-
-        // 投掷和退出都是「自动帮你操作游戏」，合成一页
-        cfgWindow.Add("自动化", () =>
-        {
-            UiKit.BlockHeader("自动投掷", "宝库里自动点需求/贪婪/放弃");
-            autoRollWindow.Draw();
-
-            UiKit.BlockHeader("自动退出", "宝库清空后自动离开副本");
-            autoExitPage.Draw();
-        });
-
-        // 标记和传送都是「辅助定位/移动」，合成一页
-        cfgWindow.Add("标记与传送", () =>
-        {
-            UiKit.BlockHeader("小怪标记", "顺序怪、金币怪、神殿标点");
-            mobPage.Draw();
-
-            UiKit.BlockHeader("传送确认", "自动点掉传送邀请");
-            teleportPage.Draw();
-        });
-
-        cfgWindow.Add("维护与调试", () =>
-        {
-            configWindow.DrawMaintenance();
-            UiKit.BlockHeader("调试");
-            debugPage.Draw();
-        });
+        cfgWindow.Add("播报", () => configWindow.DrawBroadcast());
+        cfgWindow.Add("自动化", () => automationPage.Draw());
+        cfgWindow.Add("标记与传送", () => markTeleportPage.Draw());
+        cfgWindow.Add("维护", () => configWindow.DrawMaintenance());
+        cfgWindow.Add("调试", () => debugPage.Draw());
 
         // 「去统计清单调整」按钮通过外层跳转
         configWindow.OnRequestPage = page => cfgWindow.JumpTo(page);
