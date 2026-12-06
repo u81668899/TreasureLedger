@@ -137,16 +137,19 @@ public sealed class ConfigWindow
         UiKit.BlockHeader("招募内容", "会跟着统计一起播报");
 
         var rc = recruitTextProvider();
-        ImGui.SetNextItemWidth(-90);
+        ImGui.TextColored(UiKit.TextMuted, "招募");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(320f);
         if (ImGui.InputText("##recruit", ref rc, 128))
             setRecruit(rc);
 
-        ImGui.SameLine();
-        if (ImGui.Button("清空##rc", new Vector2(80, 0)))
-            setRecruit(string.Empty);
-
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("打宝图前把招募贴进来，播报时会带上");
+            ImGui.SetTooltip("打宝图前把招募贴进来，播报时一起带上。\n"
+                             + "队伍信息一眼能看到，不用来回翻聊天记录。");
+
+        ImGui.SameLine();
+        if (ImGui.Button("清空##rc", new Vector2(70, 0)))
+            setRecruit(string.Empty);
 
         // 自动重置：一行搞定，说明塞 tooltip
         ImGui.Spacing();
@@ -210,7 +213,9 @@ public sealed class ConfigWindow
         }
 
         ImGui.Spacing();
-        UiKit.Hint("悄悄话只回给发消息的人，不会群发；自己发的消息会被忽略。");
+        UiKit.HintTip("悄悄话只回给发消息的人",
+            "悄悄话只回给发消息的那个人，不会群发。\n"
+            + "自己发出去的消息会被忽略，避免自问自答或无限循环。");
     }
 
     /// <summary>请求外层标签栏跳到某一页（由插件注入）。</summary>
@@ -253,15 +258,19 @@ public sealed class ConfigWindow
     {
         UiKit.BlockHeader("历史数据", "长期统计按月分卷存储");
 
-        UiKit.Hint("长期统计存在 pluginConfigs/TreasureLedger/history/ 下，一个月一个文件。");
-        UiKit.Hint("改了统计清单之后，旧记录里可能还留着现在不该统计的东西，清理一次就对齐了。");
+        // 一行摘要常驻，路径和细节放 tooltip
+        UiKit.HintTip("改了统计清单后，旧记录可能需要清理一次",
+            "长期统计存在 pluginConfigs/TreasureLedger/history/ 下，一个月一个文件。\n\n"
+            + "改了统计清单之后，旧记录里可能还留着现在不该统计的东西，\n"
+            + "清理一次就对齐了。判定标准就是「统计清单」页的勾选状态。");
 
         ImGui.Spacing();
-        if (UiKit.DangerButton("清理历史里不符合当前口径的", 250))
+        if (UiKit.ButtonWithTip("清理历史里不符合当前口径的", (
+                "从所有历史分卷里删除不符合当前勾选的物品条目，不可撤销。\n"
+                + "只删不符合的，符合的一条不动。"), width: 250f, danger: true))
+        {
             ImGui.OpenPopup("##confirm-purge");
-
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("按「统计清单」页的勾选状态判定，符合的一条不动");
+        }
 
         DrawHistoryPurgePopup();
 
@@ -274,24 +283,23 @@ public sealed class ConfigWindow
 
     private void DrawLogSection()
     {
-        UiKit.BlockHeader("日志与打印");
-        UiKit.Hint("平时不用管，排查问题才用得上。");
+        UiKit.BlockHeader("日志与打印", "平时不用管，排查问题才用得上");
 
         var print = config.PrintLootLocally;
-        if (ImGui.Checkbox("掉落时在聊天栏打印", ref print))
+        if (UiKit.Option("掉落时在聊天栏打印", ref print,
+                "每收到一条掉落就在聊天栏打一行，用于确认日志有没有正确抓到。"))
         {
             config.PrintLootLocally = print;
             saveConfig();
         }
 
         var probe = config.EnableLogProbe;
-        if (ImGui.Checkbox("记录 LogMessage 探针", ref probe))
+        if (UiKit.Option("记录 LogMessage 探针", ref probe,
+                "把收到的每条系统消息写进 logprobe.tsv，\n用于校准日志 ID（比如下底 boss 用的是哪个）。"))
         {
             config.EnableLogProbe = probe;
             saveConfig();
         }
-
-        UiKit.Hint("探针会把收到的每条系统消息写进 logprobe.tsv，用于校准日志 ID。");
     }
 
     /// <summary>
@@ -383,17 +391,18 @@ public sealed class ConfigWindow
 
     public void DrawItems()
     {
-        UiKit.SectionHeader("统计清单", "勾选的才统计，没勾的不进账本");
-        UiKit.Hint("宝图里掉的材料、宠物、家具都不在清单里，本来就不会被统计。"
-                   + "想加新的物品，用下面的表单自己补一条。");
+        UiKit.BlockHeader("统计清单", "勾选的才统计，没勾的不进账本");
 
-        // 统计当前状态
+        // 统计当前状态（说明放 tooltip，不占行）
         var total = TrackedItems.Builtin.Count + config.CustomItems.Count;
         var enabled = ReportFormatter.EffectiveItems(config, catalog)
             .Count(x => config.IsItemEnabled(x.ItemId));
 
         ImGui.Spacing();
-        UiKit.StatusRow("已勾选", $"{enabled} / {total} 件", enabled > 0 ? UiKit.Ok : UiKit.Warn);
+        UiKit.StatusRowTip("已勾选", $"{enabled} / {total} 件",
+            "宝图里掉的材料、宠物、家具都不在清单里，本来就不会被统计。\n"
+            + "想加新的物品，用下面的表单自己补一条。",
+            enabled > 0 ? UiKit.Ok : UiKit.Warn);
 
         ImGui.SameLine();
         if (ImGui.SmallButton("全选##selall"))

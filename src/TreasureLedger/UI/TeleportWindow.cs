@@ -98,43 +98,44 @@ public sealed class TeleportWindow
         var cfg = config.Teleport;
 
         var notify = cfg.EnableNotify;
-        if (ImGui.Checkbox("收到传送邀请时在聊天栏提醒##t1", ref notify))
+        if (UiKit.Option("收到传送邀请时提醒", ref notify,
+                "队友发来传送邀请时，在聊天栏打一行提示。"))
         {
             cfg.EnableNotify = notify;
             saveConfig();
         }
 
         var auto = cfg.EnableAutoConfirm;
-        if (ImGui.Checkbox("自动点击确认##t2", ref auto))
+        if (UiKit.Option("自动点击确认", ref auto,
+                "检测到是传送邀请时，自动点「是」。\n\n"
+                + "只在匹配到传送关键词时才动手，其他确认框一律不碰。\n"
+                + "这个操作为你做出决定，请确认场景后再开。"))
         {
             cfg.EnableAutoConfirm = auto;
             saveConfig();
         }
 
-        if (cfg.EnableAutoConfirm)
-        {
-            ImGui.SameLine();
-            ImGui.TextColored(new Vector4(1f, 0.75f, 0.3f, 1f), "会替你做决定，请确认场景");
-        }
-
         var only = cfg.OnlyInTreasureParty;
-        if (ImGui.Checkbox("只在挖宝队伍中生效##t3", ref only))
+        if (UiKit.Option("只在挖宝队伍中生效", ref only,
+                "只有判定为「挖宝小队」时才自动确认，避免误确认别的邀请。\n\n"
+                + "判定依据：在小队里 + 有挖宝证据（进过宝库、打过宝图怪、\n"
+                + "出现传送魔纹、招募像挖宝队等）。不生效的具体原因看上方状态。"))
         {
             cfg.OnlyInTreasureParty = only;
             saveConfig();
         }
-        ImGui.SameLine();
-        ImGui.TextDisabled("（默认需判定为挖宝队伍才生效；不生效原因见上方状态）");
 
         var window = cfg.TreasureEvidenceMinutes;
-        ImGui.SetNextItemWidth(140);
-        if (ImGui.SliderInt("证据有效期(分)##t4", ref window, 30, 480))
+        ImGui.TextColored(UiKit.TextMuted, "证据有效期");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(160);
+        if (ImGui.SliderInt("##t4", ref window, 30, 480, $"{window} 分"))
         {
             cfg.TreasureEvidenceMinutes = window;
             saveConfig();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("打过挖宝怪、进过宝库之后，这段时间内仍算挖宝小队");
+            ImGui.SetTooltip("打过挖宝怪、进过宝库之后，这段时间内仍算挖宝小队。");
     }
 
     private void DrawTest()
@@ -143,7 +144,9 @@ public sealed class TeleportWindow
             confirm.ForceYes();
 
         ImGui.SameLine();
-        if (ImGui.Button("识别当前确认框##tt3"))
+        if (UiKit.ButtonWithTip("识别当前确认框",
+                "读出当前确认框的原文，并告诉你它会不会被自动点。\n"
+                + "如果该点却没点，点这个看原文，就知道是没匹配还是没触发。"))
         {
             var text = confirm.ProbeCurrentPrompt(out var matched);
             lastProbe = text.Length == 0
@@ -152,11 +155,17 @@ public sealed class TeleportWindow
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("查看识别规则##tt2"))
+        if (UiKit.ButtonWithTip("查看识别规则",
+                "列出哪些对话文本会被当成传送邀请。"))
+        {
             ImGui.OpenPopup("##teleportrules");
+        }
 
         if (lastProbe.Length > 0)
-            ImGui.TextWrapped(lastProbe);
+        {
+            ImGui.Spacing();
+            ImGui.TextColored(UiKit.TextMuted, lastProbe);
+        }
 
         DrawRulesPopup();
     }

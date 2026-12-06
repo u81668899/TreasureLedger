@@ -45,7 +45,10 @@ public sealed class MobWindow
         ImGui.TextDisabled($"正在追踪 {tracker.ActiveCount} 只");
 
         ImGui.Spacing();
-        ImGui.TextDisabled("判定：对象消失时已死 = 击杀，未死 = 逃走");
+        UiKit.HintTip("判定：消失时已死 = 击杀",
+            "对象从场上消失时，如果当时处于死亡状态就记「击杀」，\n"
+            + "否则记「逃走」。\n\n"
+            + "已知缺陷：尸体消失过快时可能把击杀误判成逃走。");
     }
 
     private void DrawMarkSettings()
@@ -55,38 +58,36 @@ public sealed class MobWindow
         var cfg = config.Marks;
 
         var order = cfg.EnableOrderMarks;
-        if (ImGui.Checkbox("顺序怪自动标记##m1", ref order))
+        if (UiKit.Option("顺序怪自动标记", ref order,
+                "按怪物种类打固定的本地标记：\n"
+                + "洋葱→1　茄子→2　蒜头→3　番茄→4　王后→5"))
         {
             cfg.EnableOrderMarks = order;
             saveConfig();
         }
-        ImGui.SameLine();
-        ImGui.TextDisabled("洋葱→1 茄子→2 蒜头→3 番茄→4 王后→5");
 
         var treasure = cfg.EnableTreasureMarks;
-        if (ImGui.Checkbox("金币怪自动标记##m2", ref treasure))
+        if (UiKit.Option("金币怪自动标记", ref treasure,
+                "按出现顺序轮转打攻击标记 1-5，方便集火。"))
         {
             cfg.EnableTreasureMarks = treasure;
             saveConfig();
         }
-        ImGui.SameLine();
-        ImGui.TextDisabled("按出现顺序轮转攻击 1-5");
 
         var waymark = cfg.EnableShrineWaymarks;
-        if (ImGui.Checkbox("进神殿自动放标点##m3", ref waymark))
+        if (UiKit.Option("进神殿自动放标点", ref waymark,
+                "进入神殿类宝库时自动放十字四点 A/B/C/D，\n坐标取自 Trigernometry XML。"))
         {
             cfg.EnableShrineWaymarks = waymark;
             saveConfig();
         }
-        ImGui.SameLine();
-        ImGui.TextDisabled("十字四点 A/B/C/D");
 
         ImGui.Spacing();
-        if (ImGui.Button("清除所有地面标点##m4"))
+        if (UiKit.ButtonWithTip("清除所有地面标点", "清掉自己放的场地标点，队友看不到。"))
             marker.ClearFieldMarkers();
 
         ImGui.SameLine();
-        if (ImGui.Button("清除头顶标记##m5"))
+        if (UiKit.ButtonWithTip("清除头顶标记", "清掉给怪物打的攻击 1-5 标记，只有自己可见。"))
         {
             for (var i = 0; i < 5; i++)
                 marker.ClearObjectMark((ObjectMark)i);

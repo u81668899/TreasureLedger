@@ -329,6 +329,32 @@ public static class UiKit
             DelayedTooltip(label + value, tooltip);
     }
 
+    /// <summary>带悬停说明的按钮。</summary>
+    public static bool ButtonWithTip(string label, string tooltip, float width = 0f,
+        bool danger = false, Vector2? size = null)
+    {
+        var clicked = danger
+            ? DangerButton(label, width)
+            : ImGui.Button(label, size ?? new Vector2(width, 0));
+
+        if (ImGui.IsItemHovered())
+            DelayedTooltip(label, tooltip);
+
+        return clicked;
+    }
+
+    /// <summary>
+    /// 一行说明，悬停才展开完整版。
+    /// 用于「短摘要必须常驻、详细解释可以藏」的场景。
+    /// </summary>
+    public static void HintTip(string shortText, string fullText)
+    {
+        ImGui.TextColored(TextMuted, shortText);
+
+        if (ImGui.IsItemHovered())
+            DelayedTooltip(shortText, fullText);
+    }
+
     /// <summary>空状态提示：居中一行暗字。</summary>
     public static void Empty(string text)
     {
