@@ -43,17 +43,12 @@ public sealed class AutoRollWindow
     {
         var cfg = config.AutoRoll;
 
-        UiKit.BlockHeader("开关与状态");
-
+        // 开关和状态放最上面，一眼看到有没有生效
         DrawMasterSwitch(cfg);
 
-        UiKit.BlockHeader("基本设置");
+        UiKit.BlockHeader("投掷设置");
 
         DrawBasicSettings(cfg);
-
-        UiKit.BlockHeader("名单模式");
-
-        DrawListSettings(cfg);
 
         UiKit.BlockHeader("物品名单", $"{cfg.ItemPolicies.Count} 件");
 
@@ -93,13 +88,15 @@ public sealed class AutoRollWindow
     private void DrawBasicSettings(AutoRollConfig cfg)
     {
         var onlyCtx = cfg.OnlyInTreasureContext;
-        if (ImGui.Checkbox("仅在挖宝场景生效", ref onlyCtx))
+        if (UiKit.Option("仅在挖宝场景生效", ref onlyCtx,
+                "只在这两种情况下自动投掷：\n"
+                + "· 在宝库副本里\n"
+                + "· 站在野外宝图地图上\n\n"
+                + "关掉它会在任何地方都自动 roll —— 不建议。"))
         {
             cfg.OnlyInTreasureContext = onlyCtx;
             saveConfig();
         }
-        ImGui.SameLine();
-        ImGui.TextColored(UiKit.TextMuted, "宝库内 + 宝图地图上");
 
         if (cfg.OnlyInTreasureContext)
             DrawContextWindowChoice(cfg);
@@ -113,6 +110,8 @@ public sealed class AutoRollWindow
         }, cfg.DefaultPolicy);
 
         DrawIntervalChoice(cfg);
+
+        DrawListModeNote();
 
         DrawSignatureOverride(cfg);
     }
@@ -246,17 +245,16 @@ public sealed class AutoRollWindow
     }
 
     /// <summary>
-    /// 名单模式：只留「按名单投掷」这一个开关。
+    /// 名单模式的说明 —— 并入基本设置，不再单独占一个 section。
     ///
-    /// 之前给了黑白名单两种模式的单选框，实际用起来是多余的选择 ——
-    /// 用户只关心「这件东西要不要、怎么 roll」，不关心底层是白名单还是黑名单。
-    /// 现在固定为：名单内用指定策略，名单外跟默认策略。
-    /// 黑名单语义（名单内一律放弃）改由「把该物品策略设成放弃」表达，效果等价且更直白。
+    /// 界面上已经不给用户选黑白名单了（那是多余的选择）。
+    /// 语义固定：名单内按各自策略，名单外不接管。
     /// </summary>
-    private void DrawListSettings(AutoRollConfig cfg)
+    private void DrawListModeNote()
     {
-        UiKit.Hint("名单内的物品按各自设定投掷，名单外的跟上面的默认策略。"
-                   + "想让某件东西不 roll，把它加进名单并设成「放弃」。");
+        ImGui.Spacing();
+        UiKit.Hint("名单内的物品按各自设定投掷；名单外完全不接管 —— "
+                   + "平时打本打怪不会被这个插件插手。想让某件不 roll，把它加进名单设成「放弃」。");
     }
 
     private void DrawItemList(AutoRollConfig cfg)

@@ -39,9 +39,6 @@ public sealed class TeleportWindow
 
     private void DrawStatus()
     {
-        ImGui.TextDisabled("当前状态");
-        ImGui.Spacing();
-
         var inParty = party.InParty;
         var isTreasure = party.IsTreasureParty(config.Teleport.TreasureEvidenceMinutes);
 
@@ -98,9 +95,6 @@ public sealed class TeleportWindow
 
     private void DrawSettings()
     {
-        ImGui.TextDisabled("传送提醒");
-        ImGui.Spacing();
-
         var cfg = config.Teleport;
 
         var notify = cfg.EnableNotify;
@@ -145,8 +139,6 @@ public sealed class TeleportWindow
 
     private void DrawTest()
     {
-        ImGui.TextDisabled("测试");
-
         if (ImGui.Button("对当前确认框点「是」##tt1"))
             confirm.ForceYes();
 

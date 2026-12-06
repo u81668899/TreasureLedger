@@ -235,6 +235,100 @@ public static class UiKit
         return confirmed;
     }
 
+    /// <summary>
+    /// 带悬停说明的勾选框 —— 一行搞定，说明放进 tooltip。
+    ///
+    /// ══════════════════════════════════════════════════════════
+    /// 为什么这样改
+    ///
+    /// 之前「自动重置」这一块占了三行：
+    ///   ▎自动重置  开始新一趟时自动清零     ← 标题栏内联了一个说明
+    ///   ☑ 加入小队 / 开招募时自动重置
+    ///     省得每次都手动输入重置指令。      ← 又一行解释
+    ///
+    /// 同一个意思说了两遍，还为了一个勾选框吃掉三行高度，
+    /// 界面看着很散。现在：
+    ///   ☑ 自动重置    ← 一行
+    /// 鼠标停留 1 秒弹出说明，需要时看得到，不需要时不占地方。
+    /// ══════════════════════════════════════════════════════════
+    /// </summary>
+    /// <param name="label">勾选框文字，写短一点</param>
+    /// <param name="value">当前值</param>
+    /// <param name="tooltip">悬停 1 秒后显示的说明</param>
+    /// <param name="hintBefore">勾选框右侧的极短补充（可选，尽量少用）</param>
+    /// <returns>true 表示值被改了</returns>
+    public static bool CheckboxWithTip(string label, ref bool value, string tooltip, string? hintBefore = null)
+    {
+        var changed = ImGui.Checkbox(label, ref value);
+
+        // 勾选框本身的悬停
+        var hoveredCheckbox = ImGui.IsItemHovered();
+
+        var hoveredHint = false;
+
+        if (!string.IsNullOrEmpty(hintBefore))
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(TextMuted, hintBefore);
+            hoveredHint = ImGui.IsItemHovered();
+        }
+
+        // 悬停满 1 秒才弹，避免鼠标划过时到处闪
+        if (hoveredCheckbox || hoveredHint)
+            DelayedTooltip(label, tooltip);
+
+        return changed;
+    }
+
+    // ── 悬停延迟 ──────────────────────────────────
+    private static string lastTipKey = string.Empty;
+    private static DateTime tipHoverStart = DateTime.MinValue;
+
+    /// <summary>悬停满 1 秒才显示说明。</summary>
+    private static void DelayedTooltip(string key, string text)
+    {
+        if (!string.Equals(lastTipKey, key, StringComparison.Ordinal))
+        {
+            lastTipKey = key;
+            tipHoverStart = DateTime.Now;
+        }
+
+        if ((DateTime.Now - tipHoverStart).TotalMilliseconds < 1000) return;
+
+        ImGui.BeginTooltip();
+        ImGui.PushTextWrapPos(360f);
+        ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+        ImGui.EndTooltip();
+    }
+
+    /// <summary>
+    /// 选项行：勾选框 + 说明进 tooltip，一行结束。
+    ///
+    /// 这是设置页最常用的形态。label 只写动作本身
+    /// （「自动重置」「仅在挖宝场景」），细节全塞 tooltip。
+    /// </summary>
+    public static bool Option(string label, ref bool value, string tooltip)
+    {
+        var changed = ImGui.Checkbox(label, ref value);
+        if (ImGui.IsItemHovered())
+            DelayedTooltip(label, tooltip);
+        return changed;
+    }
+
+    /// <summary>
+    /// 带说明的只读状态行，说明走 tooltip。
+    /// </summary>
+    public static void StatusRowTip(string label, string value, string tooltip, Vector4? color = null)
+    {
+        ImGui.TextColored(TextMuted, label);
+        ImGui.SameLine();
+        ImGui.TextColored(color ?? TextNormal, value);
+
+        if (ImGui.IsItemHovered())
+            DelayedTooltip(label + value, tooltip);
+    }
+
     /// <summary>空状态提示：居中一行暗字。</summary>
     public static void Empty(string text)
     {

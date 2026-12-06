@@ -121,7 +121,6 @@ public sealed class ConfigWindow
     public void DrawBroadcast()
     {
         UiKit.BlockHeader("查询与重置指令", "聊天栏输入，哪个频道发的就回哪个频道");
-        UiKit.Hint("担心别人记不住，可以开正则一次性覆盖多种写法。");
 
         DrawCommandRow("查询", "##q",
             config.QueryCommand, v => config.QueryCommand = v,
@@ -132,13 +131,10 @@ public sealed class ConfigWindow
             config.ResetCommandIsRegex, v => config.ResetCommandIsRegex = v);
 
         UiKit.BlockHeader("发送频道");
-        UiKit.Hint("勾选允许响应查询的频道。哪个频道发来，就回哪个频道。");
-
         ImGui.Spacing();
         DrawChannelsInline();
 
         UiKit.BlockHeader("招募内容", "会跟着统计一起播报");
-        UiKit.Hint("打宝图前把招募贴进来，队伍信息一眼能看到，不用来回翻聊天记录。");
 
         var rc = recruitTextProvider();
         ImGui.SetNextItemWidth(-90);
@@ -149,15 +145,21 @@ public sealed class ConfigWindow
         if (ImGui.Button("清空##rc", new Vector2(80, 0)))
             setRecruit(string.Empty);
 
-        UiKit.BlockHeader("自动重置", "开始新一趟时自动清零");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("打宝图前把招募贴进来，播报时会带上");
+
+        // 自动重置：一行搞定，说明塞 tooltip
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
 
         var join = config.ResetOnPartyJoin;
-        if (ImGui.Checkbox("加入小队 / 开招募时自动重置", ref join))
+        if (UiKit.Option("自动重置", ref join,
+                "加入小队 / 开招募时自动清零本次统计。\n省得每次都手动输入重置指令。"))
         {
             config.ResetOnPartyJoin = join;
             saveConfig();
         }
-        UiKit.Hint("省得每次都手动输入重置指令。");
     }
 
     /// <summary>

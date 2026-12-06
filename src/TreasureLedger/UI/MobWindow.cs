@@ -36,7 +36,6 @@ public sealed class MobWindow
 
     private void DrawStats()
     {
-        ImGui.TextDisabled("小怪记录（本次会话）");
         ImGui.Spacing();
 
         var r = tracker.Record;
@@ -51,7 +50,6 @@ public sealed class MobWindow
 
     private void DrawMarkSettings()
     {
-        ImGui.TextDisabled("自动标记（本地可见，队友看不到）");
         ImGui.Spacing();
 
         var cfg = config.Marks;

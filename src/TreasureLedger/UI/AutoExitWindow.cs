@@ -45,9 +45,6 @@ public sealed class AutoExitWindow
 
     private void DrawStatus()
     {
-        ImGui.TextDisabled("当前状态");
-        ImGui.Spacing();
-
         var ecfg = config.AutoExit;
 
         if (!ecfg.Enabled)
