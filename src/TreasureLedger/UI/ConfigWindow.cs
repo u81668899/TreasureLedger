@@ -120,13 +120,14 @@ public sealed class ConfigWindow
     /// </summary>
     public void DrawBroadcast()
     {
-        UiKit.BlockHeader("查询与重置指令", "聊天栏输入，哪个频道发的就回哪个频道");
+        // 指令区：标题不再带内联说明，说明进各行的标签
+        UiKit.BlockHeader("查询与重置");
 
-        DrawCommandRow("查询", "##q",
+        DrawCommandRow("查询指令", "##q",
             config.QueryCommand, v => config.QueryCommand = v,
             config.QueryCommandIsRegex, v => config.QueryCommandIsRegex = v);
 
-        DrawCommandRow("重置", "##r",
+        DrawCommandRow("重置指令", "##r",
             config.ResetCommand, v => config.ResetCommand = v,
             config.ResetCommandIsRegex, v => config.ResetCommandIsRegex = v);
 
@@ -134,22 +135,15 @@ public sealed class ConfigWindow
         ImGui.Spacing();
         DrawChannelsInline();
 
-        UiKit.BlockHeader("招募内容", "会跟着统计一起播报");
+        // 招募内容：标题不再带说明，标签直接叫「招募内容」
+        UiKit.BlockHeader("招募内容");
 
         var rc = recruitTextProvider();
-        ImGui.TextColored(UiKit.TextMuted, "招募");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(320f);
-        if (ImGui.InputText("##recruit", ref rc, 128))
-            setRecruit(rc);
-
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("打宝图前把招募贴进来，播报时一起带上。\n"
-                             + "队伍信息一眼能看到，不用来回翻聊天记录。");
-
-        ImGui.SameLine();
-        if (ImGui.Button("清空##rc", new Vector2(70, 0)))
-            setRecruit(string.Empty);
+        UiKit.DrawLabeledInput("招募内容", "##recruit", ref rc, 128, 320f,
+            "打宝图前把招募贴进来，播报时一起带上。\n"
+            + "队伍信息一眼能看到，不用来回翻聊天记录。",
+            () => setRecruit(rc),
+            "清空", () => setRecruit(string.Empty));
 
         // 自动重置：一行搞定，说明塞 tooltip
         ImGui.Spacing();
@@ -226,8 +220,11 @@ public sealed class ConfigWindow
     // ══════════════════════════════════════════════
 
     /// <summary>
-    /// 维护页：左侧目录分「历史数据 / 日志」。
-    /// 两者性质差得远（一个是危险操作，一个是调试开关），混在一列容易误点。
+    /// 维护页（开发者向）：历史数据 / 日志 / 特征码 / 调试。
+    ///
+    /// 「维护」和「调试」本来就是同一类东西（都是排查问题用的），
+    /// 之前拆成两个标签，用户还要记住哪个功能在哪边。
+    /// 现在合并成一页，用左侧目录分开。
     /// </summary>
     public void DrawMaintenance()
     {
@@ -235,24 +232,76 @@ public sealed class ConfigWindow
 
         UiKit.PaneNav(() =>
         {
-            UiKit.BeginNavList("##maint-nav", 2);
+            UiKit.BeginNavList("##maint-nav", NavItems.Length);
 
-            if (UiKit.SidebarItem("历史数据", maintSection == 0)) maintSection = 0;
-            if (UiKit.SidebarItem("日志与打印", maintSection == 1)) maintSection = 1;
+            for (var i = 0; i < NavItems.Length; i++)
+            {
+                if (UiKit.SidebarItem(NavItems[i], maintSection == i)) maintSection = i;
+            }
 
             UiKit.EndNavList();
         });
 
         UiKit.PaneBody(() =>
         {
-            if (maintSection == 0) DrawHistorySection();
-            else DrawLogSection();
+            switch (maintSection)
+            {
+                case 0: DrawHistorySection(); break;
+                case 1: DrawLogSection(); break;
+                case 2: DrawSignatureSection(); break;
+                case 3: DrawDebugSection(); break;
+            }
         });
 
         UiKit.EndTwoPane();
     }
 
+    private static readonly string[] NavItems = { "历史数据", "日志与打印", "特征码", "调试工具" };
+
     private int maintSection = 0;
+
+    /// <summary>
+    /// 特征码区：从自动投掷页搬过来的。
+    ///
+    /// 这是「游戏更新后自救」用的开发者功能，普通用户永远不该碰，
+    /// 放在自动投掷页里会把那页搅乱。搬到维护页正合适。
+    /// </summary>
+    private void DrawSignatureSection()
+    {
+        UiKit.BlockHeader("投掷函数特征码", "游戏大版本更新后自救用");
+
+        UiKit.HintTip("内置特征码失效时可在这里填新的",
+            "自动投掷靠特征码定位游戏的投掷函数。\n\n"
+            + "游戏大版本更新后，若内置特征码对不上，\n"
+            + "可以在这里填入社区提供的新特征码，不必等插件更新。\n\n"
+            + "填错不会崩游戏 —— 预检失败只会禁用自动投掷。");
+
+        if (SignatureHost is null)
+        {
+            UiKit.Hint("（未接入）");
+            return;
+        }
+
+        SignatureHost();
+    }
+
+    /// <summary>特征码编辑区的绘制回调（由插件注入 AutoRollWindow 的实现）。</summary>
+    public Action? SignatureHost { get; set; }
+
+    /// <summary>调试工具区（原「调试」标签的内容）。</summary>
+    private void DrawDebugSection()
+    {
+        if (DebugHost is null)
+        {
+            UiKit.Hint("（未接入）");
+            return;
+        }
+
+        DebugHost();
+    }
+
+    /// <summary>调试页的绘制回调（由插件注入 DebugWindow.Draw）。</summary>
+    public Action? DebugHost { get; set; }
 
     private void DrawHistorySection()
     {

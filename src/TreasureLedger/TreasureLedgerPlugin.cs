@@ -238,8 +238,14 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         cfgWindow.Add("播报", () => configWindow.DrawBroadcast());
         cfgWindow.Add("自动化", () => automationPage.Draw());
         cfgWindow.Add("标记与传送", () => markTeleportPage.Draw());
+
+        // 「维护」和「调试」本来就是同一类（都是排查问题用的），
+        // 合并成一页，用左侧目录分开：历史 / 日志 / 特征码 / 调试工具
         cfgWindow.Add("维护", () => configWindow.DrawMaintenance());
-        cfgWindow.Add("调试", () => debugPage.Draw());
+
+        // 把两个开发者功能注入到维护页
+        configWindow.SignatureHost = autoRollWindow.DrawSignatureEditor;
+        configWindow.DebugHost = debugPage.Draw;
 
         // 「去统计清单调整」按钮通过外层跳转
         configWindow.OnRequestPage = page => cfgWindow.JumpTo(page);

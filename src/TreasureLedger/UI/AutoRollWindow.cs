@@ -112,8 +112,6 @@ public sealed class AutoRollWindow
         DrawIntervalChoice(cfg);
 
         DrawListModeNote();
-
-        DrawSignatureOverride(cfg);
     }
 
     /// <summary>「标签 + 下拉」一行，省得每处都写一遍 SameLine。</summary>
@@ -132,116 +130,114 @@ public sealed class AutoRollWindow
     }
 
     /// <summary>
-    /// 投掷间隔：滑块，但**档位少**。
+    /// 投掷间隔：0~2000ms，步长 50，直接显示毫秒。
     ///
-    /// 之前给了 100~2000 连续范围，滑不准；
-    /// 后来改成 4 个按钮，反而占地方。
-    /// 正解是「少档位的滑块」——拖动时自动吸附到最近的档位，
-    /// 既能一眼看出区间，又能精确停在某个值。
+    /// 之前用的是「很快/快/标准/慢」四档标签 —— 用户反馈那些字没有意义，
+    /// 还是得知道具体多少毫秒。现在滑块本身就是毫秒值，显示也直接是 `N ms`。
+    /// 步长 50 兼顾可操作性和精度（拖动时不用微调半天）。
     /// </summary>
     private void DrawIntervalChoice(AutoRollConfig cfg)
     {
-        // 4 档：150 / 300 / 500 / 800，映射成 0..3 的滑块
-        int[] steps = { 150, 300, 500, 800 };
-        string[] labels = { "很快", "快", "标准", "慢" };
-
-        var idx = Array.IndexOf(steps, cfg.IntervalMs);
-        if (idx < 0)
-        {
-            // 配置里是别的值（老配置），找最接近的档
-            idx = 1;
-            var minDiff = int.MaxValue;
-            for (var i = 0; i < steps.Length; i++)
-            {
-                var d = Math.Abs(steps[i] - cfg.IntervalMs);
-                if (d >= minDiff) continue;
-                minDiff = d;
-                idx = i;
-            }
-        }
-
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(UiKit.TextMuted, "投掷间隔");
-        ImGui.SameLine();
 
-        ImGui.SetNextItemWidth(160);
-        if (ImGui.SliderInt("##interval", ref idx, 0, steps.Length - 1,
-                labels[idx]))
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 4f);
+
+        ImGui.SetNextItemWidth(220);
+        var ms = cfg.IntervalMs;
+
+        // 吸附到 50 的整数倍，老配置里是奇怪的值也能对上
+        ms = (int)(Math.Round(ms / 50.0) * 50);
+        if (ms < 0) ms = 0;
+        if (ms > 2000) ms = 2000;
+
+        if (ImGui.SliderInt("##interval", ref ms, 0, 2000, $"{ms} ms"))
         {
-            cfg.IntervalMs = steps[idx];
+            cfg.IntervalMs = ms;
             saveConfig();
         }
 
-        ImGui.SameLine();
-        ImGui.TextColored(UiKit.TextMuted, $"{steps[idx]}ms");
-
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("两次投掷之间至少等这么久\n宝库人多时建议「标准」以上");
+            ImGui.SetTooltip("两次投掷之间至少等这么久。\n多人抢同一件东西时建议 500ms 以上。");
     }
 
     /// <summary>
-    /// 野外兜底窗口：少档位滑块。
-    /// 这个参数只在「不在宝图地图上、但刚打过宝图怪」时才起作用。
+    /// 野外兜底窗口：5~180 分，步长 5。
+    ///
+    /// 只在「不在宝图地图上、但刚打过宝图怪」时才起作用。
+    /// 之前给了四档文字（15分/30分/1小时/2小时），不好对准想要的时长；
+    /// 现在直接给分钟数，步长 5 分钟够用。
     /// </summary>
     private void DrawContextWindowChoice(AutoRollConfig cfg)
     {
-        int[] steps = { 15, 30, 60, 120 };
-        string[] labels = { "15分", "30分", "1小时", "2小时" };
-
-        var idx = Array.IndexOf(steps, cfg.TreasureContextMinutes);
-        if (idx < 0)
-        {
-            idx = 1;
-            var minDiff = int.MaxValue;
-            for (var i = 0; i < steps.Length; i++)
-            {
-                var d = Math.Abs(steps[i] - cfg.TreasureContextMinutes);
-                if (d >= minDiff) continue;
-                minDiff = d;
-                idx = i;
-            }
-        }
-
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(UiKit.TextMuted, "野外兜底");
-        ImGui.SameLine();
 
-        ImGui.SetNextItemWidth(160);
-        if (ImGui.SliderInt("##ctxwindow", ref idx, 0, steps.Length - 1,
-                labels[idx]))
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 4f);
+
+        ImGui.SetNextItemWidth(220);
+        var min = cfg.TreasureContextMinutes;
+
+        min = (int)(Math.Round(min / 5.0) * 5);
+        if (min < 5) min = 5;
+        if (min > 180) min = 180;
+
+        if (ImGui.SliderInt("##ctxwindow", ref min, 5, 180, $"{min} 分"))
         {
-            cfg.TreasureContextMinutes = steps[idx];
+            cfg.TreasureContextMinutes = min;
             saveConfig();
         }
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("在野外打过宝图怪之后，这段时间内仍算挖宝场景");
+            ImGui.SetTooltip("在野外打过宝图怪之后，这段时间内仍算挖宝场景。\n"
+                             + "站在宝图地图上时不需要它兜底。");
     }
 
-    /// <summary>自定义特征码输入（游戏更新后自救用）。</summary>
-    private void DrawSignatureOverride(AutoRollConfig cfg)
+    /// <summary>
+    /// 自定义特征码编辑区。
+    ///
+    /// 已经搬到「维护」页（见 ConfigWindow.DrawSignatureSection），
+    /// 这里保留实现，由插件装配时注入过去。
+    /// 它是开发者功能，普通用户永远不该碰，留在自动投掷页只会把那页搅乱。
+    /// </summary>
+    public void DrawSignatureEditor()
     {
-        if (!ImGui.CollapsingHeader("高级：自定义特征码##sig")) return;
+        var cfg = config.AutoRoll;
 
-        ImGui.TextWrapped(
-            "投掷函数由特征码定位。游戏大版本更新后若内置特征码失效，"
-            + "可在此填入社区提供的新特征码，无需等待插件更新。");
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(UiKit.TextMuted, "特征码");
+        ImGui.SameLine();
 
+        ImGui.SetNextItemWidth(320f);
         var sig = cfg.CustomSignature;
-        ImGui.SetNextItemWidth(-120);
-        if (ImGui.InputText("##siginput", ref sig, 256))
+        if (ImGui.InputTextWithHint("##siginput", "留空则用内置特征码", ref sig, 256))
         {
             cfg.CustomSignature = sig;
             saveConfig();
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("重新检测##sigprobe"))
+        if (UiKit.ButtonWithTip("重新检测",
+                "用当前填的特征码（或内置的）重新扫描一次投掷函数。\n扫描失败只会禁用自动投掷，不会崩游戏。"))
         {
             roller.Probe(cfg.CustomSignature);
             onDataChanged();
         }
 
+        ImGui.Spacing();
+
         if (roller.ActiveSignature.Length > 0)
-            ImGui.TextDisabled("当前生效：" + roller.ActiveSignature);
+        {
+            UiKit.StatusRowTip("当前生效", roller.ActiveSignature,
+                "现在实际命中的特征码。\n如果这就是你填的，说明自定义的生效了。",
+                UiKit.Ok);
+        }
+        else
+        {
+            UiKit.StatusRow("当前生效", "未定位到投掷函数", UiKit.Warn);
+        }
     }
 
     /// <summary>

@@ -355,6 +355,42 @@ public static class UiKit
             DelayedTooltip(shortText, fullText);
     }
 
+    /// <summary>
+    /// 「标签 + 输入框 + 可选按钮」一行。
+    ///
+    /// ⚠️ 对齐要点：标签必须 `AlignTextToFramePadding()`，
+    /// 否则文字基线贴着行顶、输入框却是居中的，看着就是「字和框没对齐」。
+    /// 这是 ImGui 里最常见的对齐坑。
+    /// </summary>
+    public static void DrawLabeledInput(string label, string id, ref string value, int maxLen,
+        float width, string tooltip, Action onChanged,
+        string? buttonLabel = null, Action? onButton = null)
+    {
+        const float labelWidth = 78f;   // 固定标签宽度，多行之间输入框左边缘对齐
+
+        // 文字垂直居中到输入框基线
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(TextMuted, label);
+
+        ImGui.SameLine();
+        // 把输入框推到固定列位，标签长短不影响对齐
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, labelWidth - ImGui.CalcTextSize(label).X));
+
+        ImGui.SetNextItemWidth(width);
+        if (ImGui.InputText(id, ref value, maxLen))
+            onChanged();
+
+        if (ImGui.IsItemHovered())
+            DelayedTooltip(label + id, tooltip);
+
+        if (buttonLabel is not null && onButton is not null)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button($"{buttonLabel}##{id}", new Vector2(70, 0)))
+                onButton();
+        }
+    }
+
     /// <summary>空状态提示：居中一行暗字。</summary>
     public static void Empty(string text)
     {

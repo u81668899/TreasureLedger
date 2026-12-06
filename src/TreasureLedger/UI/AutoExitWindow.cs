@@ -33,7 +33,7 @@ public sealed class AutoExitWindow
 
     public void Draw()
     {
-        UiKit.BlockHeader("当前状态");
+        // 状态区固定占位（见 DrawStatus 的说明），不随启用状态变高变矮。
         DrawStatus();
 
         UiKit.BlockHeader("退出条件");
@@ -43,49 +43,80 @@ public sealed class AutoExitWindow
         DrawTest();
     }
 
+    /// <summary>状态槽位固定占几行 —— 保证下面的勾选框位置不跳。</summary>
+    private const int StatusSlotLines = 5;
+
     private void DrawStatus()
     {
         var ecfg = config.AutoExit;
 
+        // ══════════════════════════════════════════════════
+        // 状态区必须**固定高度**，不能启用时 5 行、未启用时 1 行。
+        //
+        // 之前未启用就直接 return，只输出一行「自动退出：未启用」，
+        // 于是下面「退出条件」的勾选框跟着上移 ——
+        // 用户点一下「启用自动退出」，整块设置就往下跳，很难受。
+        //
+        // 现在无论什么状态都占 5 行：内容少的行用空行补齐。
+        // ══════════════════════════════════════════════════
+
+        var lines = new List<string>(StatusSlotLines);
+
         if (!ecfg.Enabled)
         {
-            ImGui.TextDisabled("自动退出：未启用");
-            return;
+            lines.Add("自动退出：未启用");
+        }
+        else
+        {
+            // 实时探测（开销小，限流在 AutoExiter 里）
+            int chests = 0, pending = 0;
+            try
+            {
+                chests = probe.CountUnopenedChests();
+                pending = probe.CountPendingRolls();
+            }
+            catch { }
+
+            var state = exiter.State;
+            var label = state switch
+            {
+                AutoExitState.Waiting => "等待中",
+                AutoExitState.Exited => "已退出",
+                _ => "待机",
+            };
+
+            var color = state switch
+            {
+                AutoExitState.Waiting => UiKit.Warn,
+                AutoExitState.Exited => UiKit.Ok,
+                _ => UiKit.TextMuted,
+            };
+
+            lines.Add($"未开宝箱 {chests}　待投掷 {pending}　状态 {label}");
+            lines.Add(exiter.LastReason.Length > 0 ? exiter.LastReason : "—");
+            lines.Add($"退本命令已发送 {dutyExiter.LeaveCount} 次");
         }
 
-        // 实时探测
-        int chests = 0, pending = 0;
-        try
+        // 补足到固定行数，高度就锁死了
+        while (lines.Count < StatusSlotLines) lines.Add(string.Empty);
+
+        for (var i = 0; i < StatusSlotLines; i++)
         {
-            chests = probe.CountUnopenedChests();
-            pending = probe.CountPendingRolls();
+            var text = i < lines.Count ? lines[i] : string.Empty;
+
+            if (text.Length == 0)
+            {
+                // 空行也要占高度
+                ImGui.Dummy(new Vector2(0, ImGui.GetTextLineHeight()));
+                continue;
+            }
+
+            var color = !ecfg.Enabled ? UiKit.TextMuted
+                : i == 0 ? UiKit.TextNormal
+                : UiKit.TextMuted;
+
+            ImGui.TextColored(color, text);
         }
-        catch { }
-
-        ImGui.Text($"未开宝箱：{chests}");
-        ImGui.Text($"待投掷：{pending}");
-
-        var state = exiter.State;
-        var color = state switch
-        {
-            AutoExitState.Waiting => new Vector4(1f, 0.8f, 0.3f, 1f),
-            AutoExitState.Exited => new Vector4(0.4f, 0.9f, 0.4f, 1f),
-            _ => new Vector4(0.65f, 0.65f, 0.65f, 1f),
-        };
-
-        var label = state switch
-        {
-            AutoExitState.Waiting => "等待中",
-            AutoExitState.Exited => "已退出",
-            _ => "待机",
-        };
-
-        ImGui.TextColored(color, $"状态：{label}");
-
-        if (exiter.LastReason.Length > 0)
-            ImGui.TextDisabled(exiter.LastReason);
-
-        ImGui.TextDisabled($"退本命令已发送 {dutyExiter.LeaveCount} 次");
     }
 
     private void DrawSettings()
