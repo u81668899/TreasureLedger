@@ -137,6 +137,15 @@ public sealed unsafe class MarkerService
     }
 
     /// <summary>
+    /// 是否处于战斗中。战斗中游戏不允许公开标点。
+    ///
+    /// 参考 PostNamazu 的做法：公开标点前先判战斗状态，
+    /// 战斗中直接放弃并给出提示 —— 否则调用会静默失败，
+    /// 用户看到开关是开的却没有任何效果。
+    /// </summary>
+    public bool InCombat { get; set; }
+
+    /// <summary>
     /// 放置地面标点。
     ///
     /// @param localOnly true  → 直接写结构体，纯本地，队友看不到
@@ -154,6 +163,14 @@ public sealed unsafe class MarkerService
 
             if (localOnly)
                 return PlaceFieldMarkerLocal(mc, index, position);
+
+            // 战斗中游戏拒绝公开标点，提前拦下，给出明确原因
+            if (InCombat)
+            {
+                LastResult = "战斗中无法放置共享标点（游戏限制），本次跳过";
+                log.Debug("[TreasureLedger] {Result}", LastResult);
+                return false;
+            }
 
             // 走游戏函数：正常发包，队友能看到。
             var ok = mc->PlaceFieldMarker(index, &position);

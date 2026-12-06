@@ -37,6 +37,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     private readonly IAddonLifecycle addonLifecycle;
     private readonly IPartyList partyList;
     private readonly IGameGui gameGui;
+    private readonly ICondition condition;
 
     private readonly Configuration config;
     private readonly SessionLedger ledger = new();
@@ -99,7 +100,8 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         IObjectTable objectTable,
         IAddonLifecycle addonLifecycle,
         IPartyList partyList,
-        IGameGui gameGui)
+        IGameGui gameGui,
+        ICondition condition)
     {
         this.pluginInterface = pluginInterface;
         this.chat = chat;
@@ -114,6 +116,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         this.addonLifecycle = addonLifecycle;
         this.partyList = partyList;
         this.gameGui = gameGui;
+        this.condition = condition;
 
         config = Configuration.Load(pluginInterface);
         catalog = new ItemCatalog(data);
@@ -472,9 +475,19 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         var points = ShrineWaymarks.ForDungeon(dg.Name);
         if (points is null) return;
 
+        // 把战斗状态通报给标记服务：战斗中游戏不允许公开标点，
+        // 共享模式下会直接跳过并说明原因，而不是静默失败。
+        try
+        {
+            markerService.InCombat =
+                condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat];
+        }
+        catch { }
+
         markerService.PlaceFieldMarkers(points, config.Marks.ShrineWaymarksLocalOnly);
         shrineWaymarksPlaced = true;
-        log.Information("[TreasureLedger] 已为 {Name} 放置神殿标点", dg.Name);
+        log.Information("[TreasureLedger] 已为 {Name} 放置神殿标点（{Mode}）",
+            dg.Name, config.Marks.ShrineWaymarksLocalOnly ? "仅自己" : "小队可见");
     }
 
     private void OnMobAppeared(MobDefinition def, ulong gameObjectId)
