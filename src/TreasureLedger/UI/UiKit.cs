@@ -416,8 +416,29 @@ public static class UiKit
 
         ImGui.SameLine();
 
+        // ── 不支持共享的项：不画勾选框，只留一句说明 ──
+        //
+        // 之前这里是「置灰的勾选框 + 仅自己（固定）」。
+        // 但置灰的框看起来像坏了，用户会以为功能有问题。
+        // 现在干脆不画框 —— 不给用户一个「能点但点不动」的控件。
+        // 说明文字保持灰色，悬停能看到完整原因。
+        if (!visibilitySupported)
+        {
+            ImGui.TextColored(TextMuted, "（始终仅自己）");
+
+            if (ImGui.IsItemHovered())
+                DelayedTooltip(label + "novis",
+                    "头顶标记（攻击 1-8）没法共享给队友。\n\n"
+                    + "游戏只为这类标记暴露了本地内存数组，\n"
+                    + "没有发包给队友的接口 —— 这是游戏本身的限制，\n"
+                    + "不是插件没做。\n\n"
+                    + "地面标点（A/B/C/D）不受此限，可以选小队可见。");
+
+            return changed;
+        }
+
         // 功能关掉时，可见性选择没有意义，置灰但仍占位（避免布局跳动）
-        ImGui.BeginDisabled(!enabled || !visibilitySupported);
+        ImGui.BeginDisabled(!enabled);
 
         // 用一个勾选框表达二选一：勾 = 仅自己
         var local = localOnly;
@@ -430,24 +451,14 @@ public static class UiKit
         if (ImGui.IsItemHovered())
         {
             DelayedTooltip(label + "vis",
-                visibilitySupported
-                    ? (localOnly
-                        ? "当前：仅自己可见。\n只在你的屏幕上显示，不给队友发包。"
-                        : "当前：小队播报。\n队友也能看到这个标记。")
-                    : "头顶标记只能本地显示 ——\nCS 没有暴露发包给队友的接口，\n所以这里固定为仅自己。");
+                localOnly
+                    ? "当前：仅自己可见。\n只在你的屏幕上显示，不给队友发包。"
+                    : "当前：小队播报。\n队友也能看到这个标记。");
         }
 
         ImGui.SameLine();
-
-        if (!visibilitySupported)
-        {
-            ImGui.TextColored(TextMuted, "仅自己（固定）");
-        }
-        else
-        {
-            ImGui.TextColored(localOnly ? TextMuted : Warn,
-                localOnly ? localLabel : publicLabel);
-        }
+        ImGui.TextColored(localOnly ? TextMuted : Warn,
+            localOnly ? localLabel : publicLabel);
 
         ImGui.EndDisabled();
 
