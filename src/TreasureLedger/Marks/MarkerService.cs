@@ -261,121 +261,88 @@ public sealed unsafe class MarkerService
         return null;
     }
 
-    /// <summary>待发送的小队标记：(目标ID, 标记槽)。</summary>
-    private (ulong Id, ObjectMark Mark)? pendingShare;
-
     /// <summary>
-    /// 每帧调用：推进「小队播报」标记的发送流程。
+    /// 每帧调用：推进小队标记队列。
     ///
-    /// 分三个阶段，每个阶段占一帧：
-    ///   ① 记下当前目标，把目标切到要标记的对象
-    ///   ② 发 /mk 指令（此时游戏已认新目标）
-    ///   ③ 恢复原目标
+    /// ══════════════════════════════════════════════════════════
+    /// 必须在**同一次调用**里完成「切目标 → 发指令 → 恢复目标」。
+    ///
+    /// 之前拆成三帧（每帧间隔 200ms），结果：
+    ///   case0 切目标 → 等 200ms → case1 发 /mk → 等 200ms → case2 恢复
+    /// 这 400ms 里玩家在打怪、游戏也在改目标，
+    /// /mk 拿到的根本不是我们想要的目标 —— 所以一只都没标上。
+    ///
+    /// 现在全程同步完成，中间不给任何机会打断。
+    /// ══════════════════════════════════════════════════════════
     /// </summary>
     public void Tick()
     {
-        // 队列空 → 没活干
-        if (shareQueue.Count == 0 && pendingShare is null) return;
+        if (shareQueue.Count == 0) return;
 
-        // 队列有货但当前没在处理 → 取一个出来
-        if (pendingShare is null)
+        var (id, mark) = shareQueue.Dequeue();
+
+        var name = MarkCommandName(mark);
+        if (name.Length == 0) return;
+
+        var ts = TargetSystem.Instance();
+        if (ts is null) return;
+
+        var obj = FindObjectById(id);
+        if (obj is null)
         {
-            pendingShare = shareQueue.Dequeue();
-            shareStage = 0;
+            LastResult = $"找不到要标记的对象 {id:X}（可能已消失）";
+            log.Debug("[TreasureLedger] {Result}", LastResult);
+            return;
         }
 
-        var (id, mark) = pendingShare.Value;
+        var prevTarget = ts->TargetObjectId;
 
-        switch (shareStage)
+        try
         {
-            case 0:
-                // ① 记原目标、切到新目标
-                var ts = TargetSystem.Instance();
-                if (ts is null)
-                {
-                    pendingShare = null;
-                    return;
-                }
+            // ① 切目标
+            ts->SetHardTarget(obj);
 
-                previousTarget = ts->TargetObjectId;
-
-                var obj = FindObjectById(id);
-                if (obj is null)
-                {
-                    LastResult = $"找不到要标记的对象 {id:X}（可能已消失）";
-                    log.Debug("[TreasureLedger] {Result}", LastResult);
-                    pendingShare = null;
-                    return;
-                }
-
-                try
-                {
-                    ts->SetHardTarget(obj);
-                }
-                catch (Exception ex)
-                {
-                    log.Debug("[TreasureLedger] 切目标失败：{Msg}", ex.Message);
-                    pendingShare = null;
-                    return;
-                }
-
-                shareStage = 1;
-                break;
-
-            case 1:
-                // ② 发指令
-                var name = MarkCommandName(mark);
-                if (name.Length == 0)
-                {
-                    pendingShare = null;
-                    shareStage = 0;
-                    return;
-                }
-
-                var cmd = $"/mk {name}";
-                var ok = commandExecutor?.Execute(cmd) ?? false;
-
-                MarkCount++;
-                LastResult = ok
-                    ? $"标记 {mark} → {id:X}（小队播报）"
-                    : $"小队标记执行失败：{commandExecutor?.LastResult}";
+            // ② 立刻读回校验，确认真的切过去了
+            var nowId = ts->TargetObjectId;
+            if (nowId != id)
+            {
+                LastResult = $"切目标未生效：期望 {id:X} 实际 {nowId:X}";
                 log.Debug("[TreasureLedger] {Result}", LastResult);
+                return;
+            }
 
-                shareStage = 2;
-                break;
+            // ③ 发指令
+            var ok = commandExecutor?.Execute($"/mk {name}") ?? false;
 
-            case 2:
-                // ③ 恢复原目标
-                var ts2 = TargetSystem.Instance();
-                if (ts2 is not null)
+            MarkCount++;
+            LastResult = ok
+                ? $"标记 {mark} → {id:X}（小队播报）"
+                : $"指令执行失败：{commandExecutor?.LastResult}";
+            log.Debug("[TreasureLedger] {Result}", LastResult);
+        }
+        catch (Exception ex)
+        {
+            log.Debug("[TreasureLedger] 小队标记异常：{Msg}", ex.Message);
+        }
+        finally
+        {
+            // ④ 恢复原目标
+            try
+            {
+                if (prevTarget == 0)
                 {
-                    try
-                    {
-                        // previousTarget 为 0 表示原本没有目标 —— 直接清空
-                        if (previousTarget == 0)
-                        {
-                            ts2->Target = null;
-                            ts2->TargetObjectId = 0;
-                        }
-                        else
-                        {
-                            var prev = FindObjectById(previousTarget);
-                            if (prev is not null) ts2->SetHardTarget(prev);
-                        }
-                    }
-                    catch { }
+                    ts->Target = null;
+                    ts->TargetObjectId = 0;
                 }
-
-                pendingShare = null;
-                shareStage = 0;
-
-                // 队列里还有就立刻开始下一个（下一帧继续）
-                break;
+                else
+                {
+                    var prev = FindObjectById(prevTarget);
+                    if (prev is not null) ts->SetHardTarget(prev);
+                }
+            }
+            catch { }
         }
     }
-
-    private int shareStage;
-    private GameObjectId previousTarget;
 
     /// <summary>ObjectMark → /mk 的标记名。</summary>
     private static string MarkCommandName(ObjectMark mark) => mark switch

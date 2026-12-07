@@ -118,17 +118,16 @@ public sealed unsafe class TreasureMapMarker : IDisposable
                     var b0 = System.Runtime.InteropServices.Marshal.ReadByte(data);
                     var b1 = System.Runtime.InteropServices.Marshal.ReadByte(data, 1);
 
-                    // 只记首字节 0x54 的 —— 其他的不记，避免刷屏。
-                    // 但如果一直没出现 0x54，就说明事件码判断错了，
-                    // 那时把这里的条件去掉再看。
                     if (b0 == 0x54)
                     {
-                        var i0 = System.Runtime.InteropServices.Marshal.ReadInt32(data, 4);
-                        var i1 = System.Runtime.InteropServices.Marshal.ReadInt32(data, 8);
-                        var i2 = System.Runtime.InteropServices.Marshal.ReadInt32(data, 12);
-                        log.Information(
-                            "[TreasureLedger] 宝图封包 b0=0x54 b1=0x{B1:X2} v4={I0} v8={I1} v12={I2}",
-                            b1, i0, i1, i2);
+                        // 把前 40 字节全 dump 出来 —— 之前只看了 4/8/12，
+                        // 全是 0，说明偏移假设错了。必须看原始布局才能对齐
+                        // Globetrotter 的读法。
+                        var sb = new System.Text.StringBuilder(120);
+                        for (var i = 0; i < 40; i++)
+                            sb.Append(System.Runtime.InteropServices.Marshal.ReadByte(data, i).ToString("X2")).Append(' ');
+
+                        log.Information("[TreasureLedger] ACS 0x54 dump: {Dump}", sb.ToString());
                     }
                 }
 
