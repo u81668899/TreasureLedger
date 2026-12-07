@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -218,9 +219,43 @@ public sealed unsafe class AutoRoller : IDisposable
         if (rollItemRaw is null) return 0;
 
         var visited = 0;
-        foreach (var item in EnumerateRollable())
+        var candidates = EnumerateRollable();
+
+        // 诊断：把本轮看到的队列状态打出来。
+        // 之前「3 件只投了最后 1 件」查不出原因，就是因为不知道
+        // 每轮 tick 到底看到了几件、哪些被 issued 挡掉了。
+        if (candidates.Count > 0)
         {
-            if (issued.Contains((item.Index, item.ItemId))) continue;
+            var desc = string.Join(" | ", candidates.Select(c =>
+                $"#{c.Index}:{c.ItemId}×{c.Count}(st={c.State},r={c.Result})"));
+            log.Debug("[TreasureLedger] 可投掷 {N} 件：{List}", candidates.Count, desc);
+        }
+
+        // ── 去重策略修正（必须在投掷循环**之前**）──
+        //
+        // 之前用 `issued` 做永久黑名单，问题是：
+        // 游戏可能拒绝某次投掷（返回 false），但我们照样记了 issued，
+        // 于是这条物品再也投不出去 —— 就是「3 件只投 1 件」的表现。
+        //
+        // 现在每轮先用「当前可投掷列表」反向校验：
+        // 还在列表里说明游戏侧没生效（还没变成 Rolled），
+        // 从 issued 移除，允许本轮重试。
+        // 这样 issued 只在「投成功后、游戏队列尚未刷新」的短暂窗口起作用，
+        // 不会变成永久黑洞。
+        foreach (var c in candidates)
+        {
+            if (!issued.Remove((c.Index, c.ItemId))) continue;
+            log.Debug("[TreasureLedger] 上轮投掷未生效，重新排队 #{Id} idx={Idx}",
+                c.ItemId, c.Index);
+        }
+
+        foreach (var item in candidates)
+        {
+            if (issued.Contains((item.Index, item.ItemId)))
+            {
+                log.Debug("[TreasureLedger] 跳过已投 #{Id} idx={Idx}", item.ItemId, item.Index);
+                continue;
+            }
 
             // 挖宝场景内：队列里的东西一律处理。
             // ResolvePolicy 不会再返回「不接管」—— 名单只是例外表，
@@ -235,26 +270,81 @@ public sealed unsafe class AutoRoller : IDisposable
                 _ => RollChoice.Greed,
             };
 
+            // ── 按当前 RollState 降级 ──
+            //
+            // 游戏只接受当前状态允许的选项：
+            //   UpToNeed(0)  → 只能 Need
+            //   UpToGreed(1) → Need / Greed
+            //   UpToPass(2)  → 全部
+            // 想做 Greed 但状态只到 UpToNeed 时，强行投会被拒，
+            // 这里降级成 Need —— 总比投不出去强。
+            choice = AdjustForState(choice, (int)item.State);
+
             if (DoRoll(item.Index, choice))
             {
                 issued.Add((item.Index, item.ItemId));
                 visited++;
                 RolledCount++;
-                LastAction = $"#{item.ItemId}×{item.Count} → {choice}";
+                LastAction = $"#{item.ItemId}×{item.Count} → {choice} (st={(int)item.State})";
                 lastRoll = DateTime.Now;
                 break;   // 一次只投一个，让游戏有时间反应
             }
-        }
-
-        if (issued.Count > 64)
-        {
-            var still = new HashSet<(uint, uint)>();
-            foreach (var r in EnumerateRollable())
-                still.Add((r.Index, r.ItemId));
-            issued.IntersectWith(still);
+            else
+            {
+                // 被拒就别记 issued，下轮还能重试；
+                // 但也别在同一轮死循环，继续看下一件。
+                LastAction = $"#{item.ItemId} 投掷被拒 (st={(int)item.State} → {choice})";
+            }
         }
 
         return visited;
+    }
+
+    /// <summary>
+    /// 执行一次投掷。
+    ///
+    /// ══════════════════════════════════════════════════════════
+    /// 必须检查返回值 —— 这是「3 件只投 1 件」的根因之一。
+    ///
+    /// 之前调完 `rollItemRaw(...)` 就直接 return true，
+    /// 完全丢弃了游戏函数的 bool 返回值。
+    /// 但游戏会因为「当前 RollState 不允许这个选项」而拒绝，
+    /// 此时返回 false —— 我们却当成成功记进 issued，
+    /// 于是后续每一轮都被「跳过已投」挡掉，物品永远投不出去。
+    ///
+    /// RollState 与允许的选项（CS 枚举）：
+    ///   UpToNeed  = 0  → 只能 Need
+    ///   UpToGreed = 1  → 可以 Need / Greed
+    ///   UpToPass  = 2  → 可以 Need / Greed / Pass
+    /// 现在 UpToNeed 状态投 Greed 会被游戏直接拒。
+    /// ══════════════════════════════════════════════════════════
+    /// </summary>
+    /// <summary>
+    /// 按当前 RollState 调整投掷选项，避免被游戏拒绝。
+    ///
+    /// RollState 决定「现在能投什么」：
+    ///   UpToNeed  = 0 → 只接受 Need
+    ///   UpToGreed = 1 → 接受 Need / Greed
+    ///   UpToPass  = 2 → 接受 Need / Greed / Pass
+    ///   Rolled(17) / Unavailable(21) / Unknown(28) → 已投或不可投，不该走到这里
+    ///
+    /// 降级方向只能是「更保守」：
+    ///   想 Greed 但只到 UpToNeed → 改 Need（拿到手最重要）
+    ///   想 Pass  但只到 UpToNeed → 改 Need（想放弃却必须选一个时，选收益最大的）
+    /// </summary>
+    private static RollChoice AdjustForState(RollChoice desired, int rollState)
+    {
+        return rollState switch
+        {
+            // 只能 Need
+            0 when desired != RollChoice.Need => RollChoice.Need,
+
+            // Need / Greed 都行；Pass 也不允许
+            1 when desired == RollChoice.Pass => RollChoice.Greed,
+
+            // UpToPass(2) 全部允许，不动
+            _ => desired,
+        };
     }
 
     private bool DoRoll(uint index, RollChoice choice)
@@ -266,9 +356,12 @@ public sealed unsafe class AutoRoller : IDisposable
             var loot = LootStruct.Instance();
             if (loot is null) return false;
 
-            rollItemRaw(loot, choice, index);
-            log.Debug("[TreasureLedger] 投掷 index={Index} choice={Choice}", index, choice);
-            return true;
+            var ok = rollItemRaw(loot, choice, index);
+
+            log.Debug("[TreasureLedger] 投掷 index={Index} choice={Choice} → {Ok}",
+                index, choice, ok ? "接受" : "被拒");
+
+            return ok;
         }
         catch (Exception ex)
         {
