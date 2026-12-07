@@ -207,7 +207,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
         // 其余设置页先建好，稍后由标签栏统一平铺
         autoExitPage = new AutoExitWindow(config, autoExiter, dutyExiter, vaultProbe, SaveConfig);
-        mobPage = new MobWindow(config, mobTracker, markerService, SaveConfig);
+        mobPage = new MobWindow(config, mobTracker, markerService, SaveConfig, objectTable, commandExecutor);
         teleportPage = new TeleportWindow(config, teleportConfirm, treasureParty, SaveConfig);
         debugPage = new DebugWindow(addonDumper, commandExecutor, dutyExiter);
 

@@ -12,14 +12,20 @@ public sealed class MobWindow
     private readonly Configuration config;
     private readonly MobTracker tracker;
     private readonly MarkerService marker;
+    private readonly Dalamud.Plugin.Services.IObjectTable objectTable;
+    private readonly TreasureLedger.Chat.GameCommandExecutor commandExecutor;
     private readonly Action saveConfig;
 
-    public MobWindow(Configuration config, MobTracker tracker, MarkerService marker, Action saveConfig)
+    public MobWindow(Configuration config, MobTracker tracker, MarkerService marker, Action saveConfig,
+        Dalamud.Plugin.Services.IObjectTable objectTable,
+        TreasureLedger.Chat.GameCommandExecutor commandExecutor)
     {
         this.config = config;
         this.tracker = tracker;
         this.marker = marker;
         this.saveConfig = saveConfig;
+        this.objectTable = objectTable;
+        this.commandExecutor = commandExecutor;
     }
 
     public void Draw()
@@ -108,6 +114,78 @@ public sealed class MobWindow
 
         if (marker.LastResult.Length > 0)
             ImGui.TextDisabled("最近：" + marker.LastResult);
+
+        DrawMarkTest();
+    }
+
+    /// <summary>
+    /// 标记测试区：直接对自己角色打标记，对比两种方式。
+    ///
+    /// 挖宝时基本没人主动标记，所以拿自己当靶子最方便验证：
+    ///   · 写内存 → 应该只有自己看到
+    ///   · /mk 指令 → 走游戏正常流程，理论上队友也能看到
+    /// 测完就能确定「共享头顶标记」到底可不可行。
+    /// </summary>
+    private void DrawMarkTest()
+    {
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        ImGui.TextColored(UiKit.TextMuted, "标记测试（对自己角色）");
+        UiKit.Hint("挖宝时很少有人在标，所以拿自己当靶子测最方便。");
+
+        ImGui.Spacing();
+
+        if (UiKit.ButtonWithTip("本地标记我（攻击1）",
+                "直接写内存数组，只在本机显示。\n这是插件现在给小怪打标记用的方式。"))
+        {
+            var id = objectTable.LocalPlayer?.GameObjectId ?? 0;
+            if (id != 0) marker.MarkObject(id, ObjectMark.Attack1, localOnly: true);
+        }
+
+        ImGui.SameLine();
+        if (UiKit.ButtonWithTip("指令标记我（攻击2）",
+                "用游戏自带的 /mk 指令标记自己。\n如果这条能让队友看到，说明共享是可行的。"))
+        {
+            ExecuteMarkCommand("attack2");
+        }
+
+        ImGui.SameLine();
+        if (UiKit.ButtonWithTip("清掉攻击1/2", "把自己身上这两个标记清掉，方便反复测。"))
+        {
+            marker.ClearObjectMark(ObjectMark.Attack1);
+            marker.ClearObjectMark(ObjectMark.Attack2);
+        }
+
+        if (lastMarkTest.Length > 0)
+            ImGui.TextColored(UiKit.Ok, lastMarkTest);
+    }
+
+    private string lastMarkTest = string.Empty;
+
+    /// <summary>用游戏 /mk 指令标记自己，验证能否共享给队友。</summary>
+    private void ExecuteMarkCommand(string markName)
+    {
+        if (commandExecutor is null)
+        {
+            lastMarkTest = "命令执行器未接入";
+            return;
+        }
+
+        var me = objectTable.LocalPlayer;
+        if (me is null)
+        {
+            lastMarkTest = "读不到自己的角色";
+            return;
+        }
+
+        // /mk <标记名> <目标名>
+        // 用名字定位，比 <me> 更可靠（<me> 在某些场景解析不到）
+        var cmd = $"/mk {markName} {me.Name.TextValue}";
+        var ok = commandExecutor.Execute(cmd);
+
+        lastMarkTest = ok ? $"已执行：{cmd}" : $"执行失败：{commandExecutor.LastResult}";
     }
 
     private void DrawCatalog()
