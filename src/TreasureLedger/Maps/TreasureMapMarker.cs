@@ -97,17 +97,50 @@ public sealed unsafe class TreasureMapMarker : IDisposable
 
     private byte OnActorControlSelf(long a, long b, IntPtr data)
     {
+        // 计数：证明钩子确实在工作（第 1/100/1000 次时记一笔）
+        acsCalls++;
+        if (acsCalls is 1 or 100 or 1000 or 10000)
+            log.Information("[TreasureLedger] ACS 钩子累计调用 {N} 次（钩子工作正常）", acsCalls);
+
         try
         {
             if (data != IntPtr.Zero)
             {
+                // 诊断：把每个封包的首字节都记下来。
+                //
+                // 之前「解读了宝图但没弹地图」，完全不知道是：
+                //   · 钩子没触发（拿不到封包）
+                //   · 首字节不是 0x54（判断条件不对）
+                //   · 是 0x54 但 JustOpened 不是 1（时序判断不对）
+                // 打出来才能定位。
+                if (DiagEnabled)
+                {
+                    var b0 = System.Runtime.InteropServices.Marshal.ReadByte(data);
+                    var b1 = System.Runtime.InteropServices.Marshal.ReadByte(data, 1);
+
+                    // 只记首字节 0x54 的 —— 其他的不记，避免刷屏。
+                    // 但如果一直没出现 0x54，就说明事件码判断错了，
+                    // 那时把这里的条件去掉再看。
+                    if (b0 == 0x54)
+                    {
+                        var i0 = System.Runtime.InteropServices.Marshal.ReadInt32(data, 4);
+                        var i1 = System.Runtime.InteropServices.Marshal.ReadInt32(data, 8);
+                        var i2 = System.Runtime.InteropServices.Marshal.ReadInt32(data, 12);
+                        log.Information(
+                            "[TreasureLedger] 宝图封包 b0=0x54 b1=0x{B1:X2} v4={I0} v8={I1} v12={I2}",
+                            b1, i0, i1, i2);
+                    }
+                }
+
                 var packet = ParsePacket(data);
                 if (packet is not null)
                 {
                     LastMap = packet.Value;
 
-                    // 刚打开/刚解读 → 自动定位
-                    if (packet.Value.JustOpened && Enabled)
+                    // 放宽条件：只要解析出 EventItemId 就尝试定位。
+                    // 不再强制要求 JustOpened == 1 —— 那个字段的实际语义
+                    // 在不同场景下不一样，卡死它会漏掉真正的解读事件。
+                    if (Enabled && packet.Value.EventItemId != 0)
                         TryLocate(packet.Value.EventItemId, packet.Value.SubRowId);
                 }
             }
@@ -119,6 +152,12 @@ public sealed unsafe class TreasureMapMarker : IDisposable
 
         return acsHook!.Original(a, b, data);
     }
+
+    /// <summary>是否输出逐包诊断日志（排查宝图钩子用）。</summary>
+    public static bool DiagEnabled { get; set; } = true;
+
+    /// <summary>钩子累计调用次数（诊断用）。</summary>
+    private long acsCalls;
 
     /// <summary>
     /// 解析封包。首字节不是 0x54 就不是宝图相关，直接返回 null。

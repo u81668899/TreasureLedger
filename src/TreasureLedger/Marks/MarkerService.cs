@@ -110,7 +110,23 @@ public sealed unsafe class MarkerService
             : MarkObjectShared(gameObjectId, mark);
     }
 
-    /// <summary>仅自己：直接写内存数组。</summary>
+    /// <summary>
+    /// 仅自己：写 `_markers` 内存数组。
+    ///
+    /// ⚠️ 已知问题：写进去了，但屏幕上不一定显示。
+    ///
+    /// 日志能证明写入成功（值读得回来）：
+    ///   `标记 Attack1 → 40001E8E（仅自己）`
+    /// 但游戏 UI 不重绘 —— 这和地面标点是同一个坑：
+    /// 直接改结构体不会触发刷新，游戏要等自己的下一个事件才会重新画。
+    ///
+    /// 真实世界里，游戏画头顶标记靠的是 Markers 数组 + MarkerTimes，
+    /// 后者记录每个槽位的显示时间。只写 ID 不写时间，
+    /// UI 可能判定「这个标记太旧了/没有时间戳」而跳过绘制。
+    ///
+    /// 所以这里**同时写 MarkerTimes**，让游戏认为
+    /// 这个标记是「刚刚打上的」。
+    /// </summary>
     private bool MarkObjectLocal(ulong gameObjectId, ObjectMark mark)
     {
         try
@@ -123,6 +139,16 @@ public sealed unsafe class MarkerService
             if (slot < 0 || slot >= markers.Length) return false;
 
             markers[slot] = (GameObjectId)gameObjectId;
+
+            // 关键：补上时间戳。
+            // MarkerTimes 是 long 数组，游戏用它判断标记该不该显示/何时过期。
+            try
+            {
+                var times = mc->MarkerTimes;
+                if (slot < times.Length)
+                    times[slot] = Environment.TickCount64;
+            }
+            catch { }
 
             MarkCount++;
             LastResult = $"标记 {mark} → {gameObjectId:X}（仅自己）";
