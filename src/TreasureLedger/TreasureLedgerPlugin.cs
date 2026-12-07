@@ -308,17 +308,27 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         if (config.EnableLogProbe) probe.Start(chat);
 
         var ver = typeof(TreasureLedgerPlugin).Assembly.GetName().Version;
-        chat.Print($"[TreasureLedger] v{ver} 已加载　/tl 统计　/tlcfg 设置");
-        chat.Print($"[TreasureLedger] 聊天查询「{config.QueryCommand}」　重置「{config.ResetCommand}」");
         var cmdReady = commandExecutor.TryInitialize();
 
+        // ── 启动信息：聊天栏只留一行 ──
+        //
+        // 之前这里往聊天栏打了 6 条（版本、指令、原生命令、自动投掷、
+        // 野外地图张数、历史目录），每次重载都刷一屏 —— 用户根本不需要这些。
+        // 现在只留一行「加载完成 + 怎么打开」，其余全部写 log。
+        chat.Print($"[TreasureLedger] v{ver} 已加载　/tl 统计　/tlcfg 设置");
 
-        chat.Print($"[TreasureLedger] 原生命令执行：{(cmdReady ? "已就绪" : "未就绪")}");
-
-        chat.Print($"[TreasureLedger] 自动投掷：{(rollReady ? "已就绪" : "未就绪：" + roller.UnavailableReason)}");
-        chat.Print($"[TreasureLedger] 野外宝图地图：{(wildZones.Ready ? $"已加载 {wildZones.ZoneCount} 张（{wildZones.SpotCount} 个挖掘点）" : "未加载：" + wildZones.Error)}");
-        chat.Print($"[TreasureLedger] 历史目录：{history.HistoryDirectory}");
-        log.Information("[TreasureLedger] 加载完成 v{Ver}，投掷就绪={Ready}", ver?.ToString() ?? "?", rollReady);
+        log.Information("[TreasureLedger] 聊天查询「{Q}」　重置「{R}」",
+            config.QueryCommand, config.ResetCommand);
+        log.Information("[TreasureLedger] 原生命令执行：{S}", cmdReady ? "已就绪" : "未就绪");
+        log.Information("[TreasureLedger] 自动投掷：{S}",
+            rollReady ? "已就绪" : "未就绪：" + roller.UnavailableReason);
+        log.Information("[TreasureLedger] 野外宝图地图：{S}",
+            wildZones.Ready
+                ? $"{wildZones.ZoneCount} 张 / {wildZones.SpotCount} 个挖掘点"
+                : "未加载：" + wildZones.Error);
+        log.Information("[TreasureLedger] 历史目录：{D}", history.HistoryDirectory);
+        log.Information("[TreasureLedger] 加载完成 v{Ver}，投掷就绪={Ready}",
+            ver?.ToString() ?? "?", rollReady);
     }
 
     public void Dispose()
