@@ -99,28 +99,8 @@ public sealed class AutoRollConfig
     /// </summary>
     public int BuiltinRollMergedVersion { get; set; } = 0;
 
-    /// <summary>当前内置清单版本号。以后清单有增补就 +1，会再补一次。</summary>
     /// <summary>当前内置清单版本号，跟随 <see cref="RollItemCatalog.Version"/>。</summary>
     public const int BuiltinRollCatalogVersion = RollItemCatalog.Version;
-
-    /// <summary>
-    /// 把内置宝物库投掷清单合并进名单（只补缺失项，不改已有项）。
-    /// 返回补进来的件数。
-    /// </summary>
-    public int MergeBuiltinRollItems()
-    {
-        var added = 0;
-
-        foreach (var item in RollItemCatalog.All)
-        {
-            if (ItemPolicies.ContainsKey(item.ItemId)) continue;
-            ItemPolicies[item.ItemId] = RollPolicy.Default;
-            added++;
-        }
-
-        BuiltinRollMergedVersion = BuiltinRollCatalogVersion;
-        return added;
-    }
 
     /// <summary>
     /// 解析某件物品该用哪个策略。
