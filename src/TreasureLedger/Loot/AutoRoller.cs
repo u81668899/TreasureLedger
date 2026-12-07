@@ -260,6 +260,14 @@ public sealed unsafe class AutoRoller : IDisposable
             // 挖宝场景内：队列里的东西一律处理。
             // ResolvePolicy 不会再返回「不接管」—— 名单只是例外表，
             // 名单外的一律按 DefaultPolicy（默认贪婪）走。
+            // ── 策略解析：严格按配置走 ──
+            //
+            // 用户的要求：**任何东西都按默认设置走，只有名单里额外列出的按额外配置**。
+            // 所以这里不做任何「智能降级」——
+            // 配 Greed 就是 Greed，配 Need 就是 Need，绝不自作主张改。
+            //
+            // 投不出去（游戏拒绝）就重试，而不是偷换成另一个选项。
+            // 兜底逻辑在 DoRoll 里：失败不记 issued，下一轮还会再试。
             var policy = config.ResolvePolicy(item.ItemId);
 
             var choice = policy switch
@@ -269,16 +277,6 @@ public sealed unsafe class AutoRoller : IDisposable
                 RollPolicy.Pass => RollChoice.Pass,
                 _ => RollChoice.Greed,
             };
-
-            // ── 按当前 RollState 降级 ──
-            //
-            // 游戏只接受当前状态允许的选项：
-            //   UpToNeed(0)  → 只能 Need
-            //   UpToGreed(1) → Need / Greed
-            //   UpToPass(2)  → 全部
-            // 想做 Greed 但状态只到 UpToNeed 时，强行投会被拒，
-            // 这里降级成 Need —— 总比投不出去强。
-            choice = AdjustForState(choice, (int)item.State);
 
             if (DoRoll(item.Index, choice))
             {
@@ -304,49 +302,20 @@ public sealed unsafe class AutoRoller : IDisposable
     /// 执行一次投掷。
     ///
     /// ══════════════════════════════════════════════════════════
-    /// 必须检查返回值 —— 这是「3 件只投 1 件」的根因之一。
+    /// 必须检查返回值 —— 这是「3 件只投 1 件」的根因。
     ///
     /// 之前调完 `rollItemRaw(...)` 就直接 return true，
     /// 完全丢弃了游戏函数的 bool 返回值。
-    /// 但游戏会因为「当前 RollState 不允许这个选项」而拒绝，
-    /// 此时返回 false —— 我们却当成成功记进 issued，
-    /// 于是后续每一轮都被「跳过已投」挡掉，物品永远投不出去。
+    /// 游戏拒绝时（比如物品已被分配、状态不对），返回 false，
+    /// 我们却当成成功记进 issued，于是后续每轮都被「跳过已投」挡掉，
+    /// 物品永远投不出去 —— 日志里那 896 次 `st=UpToNeed` 就是这个现象。
     ///
-    /// RollState 与允许的选项（CS 枚举）：
-    ///   UpToNeed  = 0  → 只能 Need
-    ///   UpToGreed = 1  → 可以 Need / Greed
-    ///   UpToPass  = 2  → 可以 Need / Greed / Pass
-    /// 现在 UpToNeed 状态投 Greed 会被游戏直接拒。
+    /// 注意：LazyLoot 在同一位置也是 `pop` 掉返回值不看，
+    /// 但它失败时会做 emergency pass 兜底；
+    /// 我们的策略是「失败就不记 issued，下一轮重试」，
+    /// 更符合「严格按配置投掷」的要求。
     /// ══════════════════════════════════════════════════════════
     /// </summary>
-    /// <summary>
-    /// 按当前 RollState 调整投掷选项，避免被游戏拒绝。
-    ///
-    /// RollState 决定「现在能投什么」：
-    ///   UpToNeed  = 0 → 只接受 Need
-    ///   UpToGreed = 1 → 接受 Need / Greed
-    ///   UpToPass  = 2 → 接受 Need / Greed / Pass
-    ///   Rolled(17) / Unavailable(21) / Unknown(28) → 已投或不可投，不该走到这里
-    ///
-    /// 降级方向只能是「更保守」：
-    ///   想 Greed 但只到 UpToNeed → 改 Need（拿到手最重要）
-    ///   想 Pass  但只到 UpToNeed → 改 Need（想放弃却必须选一个时，选收益最大的）
-    /// </summary>
-    private static RollChoice AdjustForState(RollChoice desired, int rollState)
-    {
-        return rollState switch
-        {
-            // 只能 Need
-            0 when desired != RollChoice.Need => RollChoice.Need,
-
-            // Need / Greed 都行；Pass 也不允许
-            1 when desired == RollChoice.Pass => RollChoice.Greed,
-
-            // UpToPass(2) 全部允许，不动
-            _ => desired,
-        };
-    }
-
     private bool DoRoll(uint index, RollChoice choice)
     {
         if (rollItemRaw is null) return false;
