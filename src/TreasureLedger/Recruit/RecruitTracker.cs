@@ -131,14 +131,22 @@ public sealed class RecruitTracker : IDisposable
             return true;
         }
 
-        // 2) 加入小队
-        if (JoinedSmallPartyRegex.IsMatch(text))
+        // 2) 加入小队（本服小队，没有招募名）
+        var small = JoinedSmallPartyRegex.Match(text);
+        if (small.Success)
         {
             Joined = true;
             if (Current.Length == 0 && pendingBoardText.Length > 0)
                 Set(pendingBoardText);
             else
                 Changed?.Invoke();
+
+            // 也要抛事件 —— 之前这条路径不抛，
+            // 导致「加入本服小队」时既不播报、判定器也收不到信号。
+            var leader = small.Groups["name"].Value.Trim();
+            var desc = Current.Length > 0 ? Current : pendingBoardText;
+            JoinedRecruit?.Invoke(leader, desc);
+
             return true;
         }
 

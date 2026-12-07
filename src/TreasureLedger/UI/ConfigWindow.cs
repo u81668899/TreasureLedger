@@ -150,6 +150,18 @@ public sealed class ConfigWindow
         ImGui.Separator();
         ImGui.Spacing();
 
+        var joinNotify = config.NotifyOnPartyJoin;
+        if (UiKit.Option("进队时播报招募信息", ref joinNotify,
+                "加入队伍时在聊天栏说一句：\n"
+                + "· 加入了哪个招募\n"
+                + "· 招募写的是什么\n"
+                + "· 这队算不算挖宝队\n\n"
+                + "挖宝队换人频繁，这一句能省掉回头翻招募板确认。"))
+        {
+            config.NotifyOnPartyJoin = joinNotify;
+            saveConfig();
+        }
+
         var join = config.ResetOnPartyJoin;
         if (UiKit.Option("自动重置", ref join,
                 "加入小队 / 开招募时自动清零本次统计。\n省得每次都手动输入重置指令。"))

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Interface.Windowing;
@@ -160,7 +161,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         treasureParty = new TreasurePartyDetector(log, partyList);
         teleportConfirm = new TeleportConfirm(log, addonLifecycle, gameGui);
         teleportConfirm.Confirmed += OnTeleportConfirmed;
-        recruit.JoinedRecruit += (title, desc) => treasureParty.OnRecruitInfo(title, desc);
+        recruit.JoinedRecruit += OnJoinedRecruit;
         dutyExiter = new DutyExiter(log, sigScanner);
         tracker = new DungeonTracker(clientState, log, ledger, config, ResetLedger);
         tracker.RunEnded += OnRunEnded;
@@ -626,6 +627,54 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
             sender.SendTo(ReportChannel.Echo, config, "已自动确认传送：" + prompt);
         }
         catch { }
+    }
+
+    /// <summary>
+    /// 进队时处理招募信息：既喂给队伍判定器，也在聊天栏播报一句。
+    ///
+    /// 挖宝队经常换人换招募，进队时说一句「加入了哪个队、招募写的什么」
+    /// 能省掉回头翻招募板确认的麻烦。
+    /// </summary>
+    private void OnJoinedRecruit(string title, string desc)
+    {
+        // 判定器要的永远是这两项，先喂
+        treasureParty.OnRecruitInfo(title, desc);
+
+        if (!config.NotifyOnPartyJoin) return;
+
+        try
+        {
+            // 组成一句话：优先「加入了XX的队伍」，没有就报招募内容
+            var parts = new List<string>();
+
+            if (!string.IsNullOrWhiteSpace(title))
+                parts.Add("加入了「" + title.Trim() + "」");
+
+            if (!string.IsNullOrWhiteSpace(desc) && desc.Trim() != title.Trim())
+                parts.Add("招募：" + desc.Trim());
+
+            if (parts.Count == 0)
+                parts.Add("已加入队伍");
+
+            // 报一下判定结论。
+            // ⚠️ 进队这一刻队伍列表可能还没刷新（PartyList 尚未更新），
+            // 此时说「非挖宝队」会误导。所以分三种说：
+            //   在队且是挖宝 → 挖宝队
+            //   在队但不是   → 非挖宝队
+            //   还读不到队伍 → 待判定（等进本/打怪后再定）
+            var isTreasure = treasureParty.IsTreasureParty(config.Teleport.TreasureEvidenceMinutes);
+
+            if (!treasureParty.InParty && !isTreasure)
+                parts.Add("判定：待确认");
+            else
+                parts.Add(isTreasure ? "判定：挖宝队" : "判定：非挖宝队");
+
+            sender.SendTo(ReportChannel.Echo, config, string.Join("　", parts));
+        }
+        catch (Exception ex)
+        {
+            log.Debug("[TreasureLedger] 进队播报失败：{Msg}", ex.Message);
+        }
     }
 
     private void OnGil(long amount)

@@ -83,6 +83,16 @@ public sealed class Configuration : IPluginConfiguration
     public bool EnableLogProbe { get; set; } = false;
 
     /// <summary>
+    /// 进队时在聊天栏播报招募信息。
+    ///
+    /// 挖宝队经常换人、换招募，
+    /// 进队时说一句「加入了哪个队、招募写的是什么」很有用 ——
+    /// 不用再去翻招募板确认这支队伍是不是自己要的。
+    /// 默认开。
+    /// </summary>
+    public bool NotifyOnPartyJoin { get; set; } = true;
+
+    /// <summary>
     /// 仅本地预览频道输出。
     /// 关闭后走 IChatGui.Print(XivChatEntry)，由 Type 指定频道（官方安全封装）。
     /// </summary>
