@@ -64,12 +64,12 @@ public sealed class AutoRollConfig
     public RollPolicy DefaultPolicy { get; set; } = RollPolicy.Greed;
 
     /// <summary>
-    /// 保留字段以兼容旧配置。
+    /// 保留字段以兼容旧配置（界面上已不暴露）。
     ///
-    /// 界面上已经不给用户选黑白名单了 —— 那是多余的选择。
-    /// 现在语义固定为白名单：名单内按各自策略，名单外跟 DefaultPolicy。
-    /// 想「不 roll 某件东西」就把它加进名单设成放弃，比切黑名单更直白。
-    /// 这个字段只为反序列化老配置时不出错而存在，不要再在 UI 里暴露。
+    /// 现在的语义固定为：
+    ///   挖宝场景内，队列里所有物品都 roll（DefaultPolicy）；
+    ///   名单只是例外表，用来单独指定需求/放弃。
+    /// 不再有「白名单/黑名单」之分。
     /// </summary>
     public RollListMode ListMode { get; set; } = RollListMode.Whitelist;
 
@@ -123,32 +123,35 @@ public sealed class AutoRollConfig
     }
 
     /// <summary>
-    /// 解析某件物品该用哪个策略。返回 <see cref="RollPolicy.Default"/> 表示「不接管」。
+    /// 解析某件物品该用哪个策略。
     ///
     /// ══════════════════════════════════════════════════════════
-    /// 关键语义：**只有明确点名要投的物品才投**
+    /// 语义：**挖宝场景内，队列里全 roll；名单只是例外表**
     ///
-    /// 之前的实现是「名单外也走 DefaultPolicy」，
-    /// 于是打怪掉什么都会自动 roll —— 这违背了插件的定位：
-    /// 挖宝会计只在**宝库里 / 野外挖宝时**帮你点，
-    /// 平时打本打怪不该插手，那是别的插件（如 LazyLoot）的活。
+    /// 用户的真实需求（纠正过两次）：
+    ///   在宝库/宝图地图里，所有需要 roll 的东西都应该自动 roll ——
+    ///   垃圾、材料、宠物大家分掉就行，不该漏。
+    ///   名单的作用是把**重要的东西挑出来**（比如给老板、或者自己一定要），
+    ///   而不是反过来当白名单用。
     ///
-    /// 所以现在的规则：
-    ///   ① 名单里有、且策略不是「跟默认」→ 用该策略
-    ///   ② 名单里有、策略是「跟默认」    → 用 DefaultPolicy
-    ///   ③ 名单里没有                    → 返回 Default（不接管）
+    /// 所以规则：
+    ///   ① 名单里有、策略不是「跟默认」 → 用该策略（Need/Greed/Pass）
+    ///   ② 名单里有、策略是「跟默认」   → 用 DefaultPolicy
+    ///   ③ 名单里没有                   → **用 DefaultPolicy**（全 roll）
     ///
-    /// 这样「批量补充」补进来的物品才会真正生效，
-    /// 而没补进来的东西完全不受影响。
+    /// 唯一不接管的情况由调用方判断（是否在挖宝场景内），
+    /// 这里不再返回「不接管」—— 因为能走到这里就说明已经在挖宝场景。
     /// ══════════════════════════════════════════════════════════
     /// </summary>
     public RollPolicy ResolvePolicy(uint itemId)
     {
-        if (!ItemPolicies.TryGetValue(itemId, out var policy))
-            return RollPolicy.Default;          // 名单外：不接管
+        if (ItemPolicies.TryGetValue(itemId, out var policy)
+            && policy != RollPolicy.Default)
+        {
+            return policy;              // 名单内显式指定：按指定
+        }
 
-        return policy == RollPolicy.Default
-            ? DefaultPolicy                     // 名单内标了「跟默认」
-            : policy;                           // 名单内显式指定
+        // 名单内标「跟默认」、或根本不在名单 → 一律走默认策略
+        return DefaultPolicy;
     }
 }

@@ -413,25 +413,51 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
     private void OnRollNotified(uint itemId, int count)
     {
-        if (!config.ShouldTrack(itemId, catalog.GetName(itemId))) return;
+        // ══════════════════════════════════════════════════════
+        // 投掷登记不能走 ShouldTrack！
+        //
+        // ShouldTrack 是**记账白名单**（68 件值钱货）。
+        // 而 roll 队列里出的是另一批东西 —— 乐谱、材料、宠物都可能有。
+        //
+        // 之前这里写了 ShouldTrack，结果：
+        //   玩家在宝库里看到「管弦乐琴乐谱：母以子贵」在 roll，
+        //   但它的 ID 不在 68 件白名单里 → 直接被丢弃
+        //   → 投掷登记 0 条 → 自动投掷完全不处理它。
+        //
+        // roll 登记只关心「这东西可能在队列里」，哪怕最后 AutoRoller
+        // 因为策略是「不接管」而跳过，登记本身也该留下 ——
+        // 否则去重队列（1254 → 1232 按件兑现）就断了。
+        // ══════════════════════════════════════════════════════
+
+        if (itemId == 0 || count <= 0) return;
+
         dedup.RegisterRoll(itemId, count);
         log.Debug("[TreasureLedger] 投掷登记 {Item}×{N}", catalog.GetName(itemId), count);
     }
 
     private void OnLoot(LootEntry entry)
     {
-        // ── 唯一判定入口 ──
-        // 白名单模式下只认「物品」页勾选过的；
-        // HQ 物品和碎晶/晶簇/魔晶石这类垃圾在 ShouldTrack 里已经挡掉。
-        // 过滤在**收集层**做，进来的数据就是干净的 ——
-        // 历史存储、播报、长期统计都不用再各写一遍过滤。
-        if (!config.ShouldTrack(entry.ItemId, entry.ItemName))
-        {
-            log.Debug("[TreasureLedger] 不在统计范围，跳过：{Item}", entry.ItemName);
-            return;
-        }
+        // ══════════════════════════════════════════════════════
+        // 顺序很重要：**先兑现去重队列，再决定记不记账**。
+        //
+        // 去重队列的语义是「1254 登记了 N 件，等 1232/1233 进包时按件兑现」。
+        // 如果先判 ShouldTrack 就 return，那些不在白名单里的物品
+        // 永远不会消费队列 —— 队列会越积越多，之后同类物品的进包
+        // 会被错误地标成「投掷获得」。
+        //
+        // 所以：无论记不记账，都要让 dedup 走一遍。
+        // ══════════════════════════════════════════════════════
 
         var r = dedup.Resolve(entry.ItemId, entry.Count, entry.Source);
+
+        // 记账白名单：只认「物品」页勾选过的；
+        // HQ 和碎晶/晶簇/魔晶石在 ShouldTrack 里已经挡掉。
+        if (!config.ShouldTrack(entry.ItemId, entry.ItemName))
+        {
+            log.Debug("[TreasureLedger] 不记账（已过队列）：{Item}", entry.ItemName);
+            PruneDedupIfNeeded();
+            return;
+        }
 
         if (r.Count > 0)
         {
@@ -448,11 +474,15 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         if (config.PrintLootLocally)
             chat.Print($"[TreasureLedger] {entry.ItemName} +{r.Count + r.Leftover}");
 
-        if (DateTime.Now - lastPrune > TimeSpan.FromMinutes(5))
-        {
-            dedup.Prune();
-            lastPrune = DateTime.Now;
-        }
+        PruneDedupIfNeeded();
+    }
+
+    /// <summary>定期清理去重队列里过期的登记（30 分钟）。</summary>
+    private void PruneDedupIfNeeded()
+    {
+        if (DateTime.Now - lastPrune <= TimeSpan.FromMinutes(5)) return;
+        dedup.Prune();
+        lastPrune = DateTime.Now;
     }
 
     /// <summary>金币怪标记槽轮转计数。</summary>
@@ -633,7 +663,19 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         var cfg = config.AutoRoll;
         if (!cfg.Enabled) return;
 
-        // 挖宝上下文：宝库副本内 或 站在野外宝图地图上 或 最近有挖宝活动
+        // ══════════════════════════════════════════════════════
+        // 场景闸门 —— 这是「只在挖宝时全 roll」的关键
+        //
+        // 在挖宝场景内：队列里的东西**一律 roll**（名单只是例外表，
+        // 用来把重要的东西指定成需求/放弃，不是白名单）。
+        // 不在挖宝场景：完全不接管，平时打本打怪不插手。
+        //
+        // 判断依据（TreasureContext）：
+        //   · 在宝库副本里          ← 一手事实（TerritoryType）
+        //   · 站在野外宝图地图上    ← 一手事实（TreasureSpot 表反查）
+        //   · 最近打过宝图怪/开过宝图 ← 关键词兜底（OnlyInTreasureContext 打开时）
+        // ══════════════════════════════════════════════════════
+
         var inDungeon = tracker.CurrentDungeon is not null;
         if (cfg.OnlyInTreasureContext
             && !treasureContext.IsTreasureContext(inDungeon, cfg.TreasureContextMinutes))

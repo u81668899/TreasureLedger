@@ -46,6 +46,11 @@ public static class RollItemCatalog
         new RollItem(23897, "小鸟浴池",   "运河神殿/深层"),
         new RollItem(24527, "玩偶组合",   "运河神殿/深层"),
         new RollItem(24903, "小刺猬",     "运河神殿/深层"),
+
+        // ── 2026-12-07 实测：宝库里会进 roll 队列的乐谱 ──
+        // 之前漏了这类 —— 乐谱不在 68 件记账白名单里，
+        // 但它在 roll 队列里，能不能拿到全看 roll。
+        new RollItem(22476, "管弦乐琴乐谱：母以子贵", "运河神殿/深层"),
     };
 
     private static readonly Dictionary<uint, RollItem> ById =
@@ -54,7 +59,7 @@ public static class RollItemCatalog
     private static readonly HashSet<uint> IdSet = ById.Keys.ToHashSet();
 
     /// <summary>清单版本号。增删条目时 +1，老用户会再合并一次。</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     public static bool Contains(uint itemId) => IdSet.Contains(itemId);
 

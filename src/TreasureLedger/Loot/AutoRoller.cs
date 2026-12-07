@@ -225,10 +225,10 @@ public sealed unsafe class AutoRoller : IDisposable
 
             if (issued.Contains((item.Index, item.ItemId))) continue;
 
+            // 挖宝场景内：队列里的东西一律处理。
+            // ResolvePolicy 不会再返回「不接管」—— 名单只是例外表，
+            // 名单外的一律按 DefaultPolicy（默认贪婪）走。
             var policy = config.ResolvePolicy(item.ItemId);
-
-            // Default = 名单外 / 未指定 → 不接管，跳过
-            if (policy == RollPolicy.Default) continue;
 
             var choice = policy switch
             {

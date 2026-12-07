@@ -246,11 +246,23 @@ public sealed class AutoRollWindow
     /// 界面上已经不给用户选黑白名单了（那是多余的选择）。
     /// 语义固定：名单内按各自策略，名单外不接管。
     /// </summary>
+    /// <summary>
+    /// 名单语义说明。
+    ///
+    /// 这里必须说清楚：名单是**例外表**，不是白名单。
+    /// 用户的核心诉求是「挖宝时所有该 roll 的都 roll 掉」，
+    /// 名单只是用来把重要的东西单独指定成需求/放弃。
+    /// </summary>
     private void DrawListModeNote()
     {
         ImGui.Spacing();
-        UiKit.Hint("名单内的物品按各自设定投掷；名单外完全不接管 —— "
-                   + "平时打本打怪不会被这个插件插手。想让某件不 roll，把它加进名单设成「放弃」。");
+        UiKit.HintTip("挖宝时队列里所有东西都会 roll，名单只用来单独指定",
+            "在宝库 / 宝图地图上时，队列里需要 roll 的东西**全部自动 roll**，\n"
+            + "不需要逐一加名单 —— 垃圾、材料、宠物默认都按「默认策略」处理。\n\n"
+            + "名单是**例外表**，用来：\n"
+            + "· 把重要的东西设成「需求」（优先抢）\n"
+            + "· 把不想要的东西设成「放弃」（不参与）\n\n"
+            + "不在挖宝场景时（普通副本、打怪）完全不接管。");
     }
 
     private void DrawItemList(AutoRollConfig cfg)
@@ -355,13 +367,13 @@ public sealed class AutoRollWindow
     /// </summary>
     private void DrawBulkAdd(AutoRollConfig cfg)
     {
-        if (ImGui.CollapsingHeader($"批量补充投掷名单（内置 {RollItemCatalog.Count} 件）###bulkadd"))
+        if (ImGui.CollapsingHeader($"批量补充名单（内置 {RollItemCatalog.Count} 件）###bulkadd"))
         {
             UiKit.Hint(
-                "这是「自动 roll 的点名册」，跟统计清单无关 —— "
-                + "加进来只影响 roll，不影响记账。\n"
-                + "只有点名了的物品才会自动投掷；没点名的完全不管，"
-                + "平时打本打怪不会被这个插件插手。");
+                "名单是**例外表**：不在名单里的东西挖宝时也会自动 roll（按默认策略）。\n"
+                + "只有你想单独指定「需求」或「放弃」的物品，才需要加进名单。\n\n"
+                + "跟「统计清单」完全无关 —— 加这里不影响记账。\n"
+                + "下面两个按钮只是方便你从常见物品里挑，不是必须。");
 
             ImGui.Spacing();
 
@@ -369,12 +381,12 @@ public sealed class AutoRollWindow
             var missingBuiltin = RollItemCatalog.All.Count(x => !cfg.ItemPolicies.ContainsKey(x.ItemId));
             if (missingBuiltin > 0)
             {
-                if (ImGui.Button($"补入宝库常见投掷物品（缺 {missingBuiltin} 件）##mergebuiltin"))
+                if (ImGui.Button($"加入宝库常见投掷物品（缺 {missingBuiltin} 件）##mergebuiltin"))
                 {
                     var n = cfg.MergeBuiltinRollItems();
                     saveConfig();
                     onDataChanged();
-                    lastBulkMessage = $"已补入 {n} 件（仅影响 roll，不影响统计）";
+                    lastBulkMessage = $"已加入 {n} 件（之后可在表里改策略）";
                 }
             }
             else
