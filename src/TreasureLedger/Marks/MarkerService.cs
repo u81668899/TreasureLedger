@@ -65,11 +65,14 @@ public sealed unsafe class MarkerService
 {
     private readonly IPluginLog log;
     private readonly TreasureLedger.Chat.GameCommandExecutor? commandExecutor;
+    private readonly IObjectTable? objectTable;
 
-    public MarkerService(IPluginLog log, TreasureLedger.Chat.GameCommandExecutor? commandExecutor = null)
+    public MarkerService(IPluginLog log, TreasureLedger.Chat.GameCommandExecutor? commandExecutor = null,
+        IObjectTable? objectTable = null)
     {
         this.log = log;
         this.commandExecutor = commandExecutor;
+        this.objectTable = objectTable;
     }
 
     /// <summary>最近一次操作结果。</summary>
@@ -172,30 +175,68 @@ public sealed unsafe class MarkerService
     /// </summary>
     private bool MarkObjectShared(ulong gameObjectId, ObjectMark mark)
     {
-        // 同一时刻只处理一个，避免目标来回跳
-        if (pendingShare is not null)
+        // 同一时刻只处理一个，避免目标来回跳。
+        //
+        // 但**不要直接丢弃** —— 之前是 `if (pendingShare is not null) return false;`，
+        // 结果小怪成群出现时（日志里 5 只同时刷），只有第 1 只能标上，
+        // 后面 4 只全被挡掉。
+        //
+        // 现在改成「排队（FIFO）」，最多积压几个，逐个处理。
+        if (shareQueue.Count >= MaxQueuedMarks)
         {
-            LastResult = "上一个小队标记还没发完，跳过";
+            LastResult = "标记队列已满，跳过";
             return false;
         }
 
-        pendingShare = (gameObjectId, mark);
-        LastResult = $"标记 {mark} 排队（小队播报）";
+        shareQueue.Enqueue((gameObjectId, mark));
+        LastResult = $"标记 {mark} 入队（小队播报，待处理 {shareQueue.Count}）";
         log.Debug("[TreasureLedger] {Result}", LastResult);
         return true;
     }
 
-    /// <summary>按 GameObjectId 找对象指针。</summary>
-    private static GameObject* FindObjectById(ulong gameObjectId)
+    /// <summary>等待发送的小队标记队列。</summary>
+    private readonly Queue<(ulong Id, ObjectMark Mark)> shareQueue = new();
+
+    /// <summary>队列上限，避免极端情况无限积压。</summary>
+    private const int MaxQueuedMarks = 16;
+
+    /// <summary>
+    /// 按 GameObjectId 找对象指针。
+    ///
+    /// ══════════════════════════════════════════════════════════
+    /// 之前只在 TargetSystem 的三个过滤数组里查 —— 找不到。
+    ///
+    /// 日志实锤：小怪刚出现时立刻标记，报
+    ///   「找不到要标记的对象（可能已消失）」
+    /// 原因：TargetSystem 的 ObjectFilterArray 只装**当前可见/可选中**的对象，
+    /// 小怪刚刷出来的那一瞬间往往还不在里面。
+    ///
+    /// 所以改成优先用 IObjectTable —— 它装的是全场景对象表，
+    /// 不依赖可见性，刚刷新的怪也能查到。
+    /// 查不到再退回 TargetSystem 兜底。
+    /// ══════════════════════════════════════════════════════════
+    /// </summary>
+    private GameObject* FindObjectById(ulong gameObjectId)
     {
+        // ① 主路径：ObjectTable（全场景，最可靠）
+        if (objectTable is not null)
+        {
+            try
+            {
+                foreach (var obj in objectTable)
+                {
+                    if (obj is null) continue;
+                    if (obj.GameObjectId != gameObjectId) continue;
+                    return (GameObject*)obj.Address;
+                }
+            }
+            catch { }
+        }
+
+        // ② 兜底：TargetSystem 的过滤数组
         var ts = TargetSystem.Instance();
         if (ts is null) return null;
 
-        // TargetSystem 上有三个过滤数组，装着当前场景里的对象。
-        // 挨个查一遍最稳 —— 不用额外注入 ObjectTable 服务。
-        //
-        // 注意：Objects 返回 Span，不能塞进元组/泛型，
-        // 所以这里三段分开写，不抽公共函数。
         ref var a1 = ref ts->ObjectFilterArray1;
         for (var i = 0; i < a1.Length && i < a1.Objects.Length; i++)
         {
@@ -233,7 +274,15 @@ public sealed unsafe class MarkerService
     /// </summary>
     public void Tick()
     {
-        if (pendingShare is null) return;
+        // 队列空 → 没活干
+        if (shareQueue.Count == 0 && pendingShare is null) return;
+
+        // 队列有货但当前没在处理 → 取一个出来
+        if (pendingShare is null)
+        {
+            pendingShare = shareQueue.Dequeue();
+            shareStage = 0;
+        }
 
         var (id, mark) = pendingShare.Value;
 
@@ -253,7 +302,7 @@ public sealed unsafe class MarkerService
                 var obj = FindObjectById(id);
                 if (obj is null)
                 {
-                    LastResult = "找不到要标记的对象（可能已消失）";
+                    LastResult = $"找不到要标记的对象 {id:X}（可能已消失）";
                     log.Debug("[TreasureLedger] {Result}", LastResult);
                     pendingShare = null;
                     return;
@@ -319,6 +368,8 @@ public sealed unsafe class MarkerService
 
                 pendingShare = null;
                 shareStage = 0;
+
+                // 队列里还有就立刻开始下一个（下一帧继续）
                 break;
         }
     }

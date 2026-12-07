@@ -155,7 +155,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
         mobTracker = new MobTracker(log, objectTable);
         mobTracker.MobAppeared += OnMobAppeared;
-        markerService = new MarkerService(log, commandExecutor);
+        markerService = new MarkerService(log, commandExecutor, objectTable);
         treasureMapMarker = new TreasureMapMarker(log, sigScanner, gameGui, data, gameInterop);
 
         treasureParty = new TreasurePartyDetector(log, partyList);
