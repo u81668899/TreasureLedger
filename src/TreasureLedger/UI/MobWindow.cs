@@ -64,28 +64,32 @@ public sealed class MobWindow
         var cfg = config.Marks;
 
         // 每个开关后面跟一个可见性框：勾 = 仅自己，不勾 = 小队播报。
-        // 头顶标记（前两个）只能本地 —— CS 没暴露发包入口，所以置灰固定。
-        // 地面标点（第三个）两种都能做，默认仅自己。
+        //
+        // 头顶标记现在两种都能做了：
+        //   仅自己  → 写内存数组
+        //   小队播报 → 走 /mk 指令（实测可行）
 
         var order = cfg.EnableOrderMarks;
         var orderLocal = cfg.OrderMarksLocalOnly;
         if (UiKit.OptionWithVisibility("顺序怪自动标记", ref order, ref orderLocal,
-                "按怪物种类打固定的头顶标记：\n洋葱→1　茄子→2　蒜头→3　番茄→4　王后→5",
-                visibilitySupported: false))
+                "按怪物种类打固定的头顶标记：\n洋葱→1　茄子→2　蒜头→3　番茄→4　王后→5\n\n"
+                + "仅自己：只写本机内存，队友看不到。\n"
+                + "小队播报：走 /mk 指令，队友也能看到。"))
         {
             cfg.EnableOrderMarks = order;
-            cfg.OrderMarksLocalOnly = true;   // 头顶标记只能本地
+            cfg.OrderMarksLocalOnly = orderLocal;
             saveConfig();
         }
 
         var treasure = cfg.EnableTreasureMarks;
         var treasureLocal = cfg.TreasureMarksLocalOnly;
         if (UiKit.OptionWithVisibility("金币怪自动标记", ref treasure, ref treasureLocal,
-                "按出现顺序轮转打攻击标记 1-5，方便集火。",
-                visibilitySupported: false))
+                "按出现顺序轮转打攻击标记 1-5，方便集火。\n\n"
+                + "仅自己：只写本机内存。\n"
+                + "小队播报：走 /mk 指令，队友也能看到。"))
         {
             cfg.EnableTreasureMarks = treasure;
-            cfg.TreasureMarksLocalOnly = true;
+            cfg.TreasureMarksLocalOnly = treasureLocal;
             saveConfig();
         }
 

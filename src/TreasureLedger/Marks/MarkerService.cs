@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
@@ -63,10 +64,12 @@ public readonly record struct FieldMarkPoint(FieldMark Mark, Vector3 Position);
 public sealed unsafe class MarkerService
 {
     private readonly IPluginLog log;
+    private readonly TreasureLedger.Chat.GameCommandExecutor? commandExecutor;
 
-    public MarkerService(IPluginLog log)
+    public MarkerService(IPluginLog log, TreasureLedger.Chat.GameCommandExecutor? commandExecutor = null)
     {
         this.log = log;
+        this.commandExecutor = commandExecutor;
     }
 
     /// <summary>最近一次操作结果。</summary>
@@ -81,11 +84,34 @@ public sealed unsafe class MarkerService
     /// <summary>
     /// 给对象打头顶标记。
     ///
-    /// 头顶标记只有「写内存」这一条路，天然是本地可见。
-    /// 要共享给队友需要走 UI 层（Addon 事件），目前没有实现。
+    /// ══════════════════════════════════════════════════════════
+    /// 两种可见性，实现完全不同
+    ///
+    /// 【仅自己】写 `_markers[slot]` 内存数组。
+    ///   纯本机数据，服务器不知道，队友看不到。
+    ///
+    /// 【小队播报】走游戏指令 `/mk attackN`。
+    ///   指令是官方通道，必然同步给全队。
+    ///   但 `/mk` 不指定目标时只作用于「当前目标」，
+    ///   所以要：记录原目标 → 设成目标 → 发指令 → 恢复原目标。
+    ///   这个切换很快（同一帧内完成），玩家通常察觉不到。
+    ///
+    /// 之前认为头顶标记无法共享，是因为 CS 只暴露了内存数组 ——
+    /// 忽略了「指令系统」这条路。实测 `/mk` 可行。
+    /// ══════════════════════════════════════════════════════════
     /// </summary>
-    /// <param name="localOnly">true = 仅自己（唯一可行）；false 目前会失败并给出说明</param>
+    /// <param name="localOnly">true = 仅自己；false = 小队播报</param>
     public bool MarkObject(ulong gameObjectId, ObjectMark mark, bool localOnly = true)
+    {
+        if (gameObjectId == 0) return false;
+
+        return localOnly
+            ? MarkObjectLocal(gameObjectId, mark)
+            : MarkObjectShared(gameObjectId, mark);
+    }
+
+    /// <summary>仅自己：直接写内存数组。</summary>
+    private bool MarkObjectLocal(ulong gameObjectId, ObjectMark mark)
     {
         try
         {
@@ -99,24 +125,194 @@ public sealed unsafe class MarkerService
             markers[slot] = (GameObjectId)gameObjectId;
 
             MarkCount++;
-
-            if (!localOnly)
-            {
-                LastResult = "头顶标记无法共享给队友（CS 只暴露本地数组），已按仅自己处理";
-                log.Debug("[TreasureLedger] {Result}", LastResult);
-                return true;
-            }
-
             LastResult = $"标记 {mark} → {gameObjectId:X}（仅自己）";
             log.Debug("[TreasureLedger] {Result}", LastResult);
             return true;
         }
         catch (Exception ex)
         {
-            log.Error(ex, "[TreasureLedger] 打标记失败");
+            log.Error(ex, "[TreasureLedger] 本地标记失败");
             return false;
         }
     }
+
+    /// <summary>
+    /// 小队播报：切目标 → /mk → 恢复目标。
+    ///
+    /// 这个是同步 API，但游戏指令是异步执行的 ——
+    /// 切目标后必须让游戏跑完一帧才能发 /mk，
+    /// 否则 /mk 拿到的还是旧目标。
+    /// 所以这里只负责「排队」，实际发送由 Tick 在下一帧完成。
+    /// </summary>
+    private bool MarkObjectShared(ulong gameObjectId, ObjectMark mark)
+    {
+        // 同一时刻只处理一个，避免目标来回跳
+        if (pendingShare is not null)
+        {
+            LastResult = "上一个小队标记还没发完，跳过";
+            return false;
+        }
+
+        pendingShare = (gameObjectId, mark);
+        LastResult = $"标记 {mark} 排队（小队播报）";
+        log.Debug("[TreasureLedger] {Result}", LastResult);
+        return true;
+    }
+
+    /// <summary>按 GameObjectId 找对象指针。</summary>
+    private static GameObject* FindObjectById(ulong gameObjectId)
+    {
+        var ts = TargetSystem.Instance();
+        if (ts is null) return null;
+
+        // TargetSystem 上有三个过滤数组，装着当前场景里的对象。
+        // 挨个查一遍最稳 —— 不用额外注入 ObjectTable 服务。
+        //
+        // 注意：Objects 返回 Span，不能塞进元组/泛型，
+        // 所以这里三段分开写，不抽公共函数。
+        ref var a1 = ref ts->ObjectFilterArray1;
+        for (var i = 0; i < a1.Length && i < a1.Objects.Length; i++)
+        {
+            var p = a1.Objects[i].Value;
+            if (p is not null && p->GetGameObjectId() == gameObjectId) return p;
+        }
+
+        ref var a2 = ref ts->ObjectFilterArray2;
+        for (var i = 0; i < a2.Length && i < a2.Objects.Length; i++)
+        {
+            var p = a2.Objects[i].Value;
+            if (p is not null && p->GetGameObjectId() == gameObjectId) return p;
+        }
+
+        ref var a3 = ref ts->ObjectFilterArray3;
+        for (var i = 0; i < a3.Length && i < a3.Objects.Length; i++)
+        {
+            var p = a3.Objects[i].Value;
+            if (p is not null && p->GetGameObjectId() == gameObjectId) return p;
+        }
+
+        return null;
+    }
+
+    /// <summary>待发送的小队标记：(目标ID, 标记槽)。</summary>
+    private (ulong Id, ObjectMark Mark)? pendingShare;
+
+    /// <summary>
+    /// 每帧调用：推进「小队播报」标记的发送流程。
+    ///
+    /// 分三个阶段，每个阶段占一帧：
+    ///   ① 记下当前目标，把目标切到要标记的对象
+    ///   ② 发 /mk 指令（此时游戏已认新目标）
+    ///   ③ 恢复原目标
+    /// </summary>
+    public void Tick()
+    {
+        if (pendingShare is null) return;
+
+        var (id, mark) = pendingShare.Value;
+
+        switch (shareStage)
+        {
+            case 0:
+                // ① 记原目标、切到新目标
+                var ts = TargetSystem.Instance();
+                if (ts is null)
+                {
+                    pendingShare = null;
+                    return;
+                }
+
+                previousTarget = ts->TargetObjectId;
+
+                var obj = FindObjectById(id);
+                if (obj is null)
+                {
+                    LastResult = "找不到要标记的对象（可能已消失）";
+                    log.Debug("[TreasureLedger] {Result}", LastResult);
+                    pendingShare = null;
+                    return;
+                }
+
+                try
+                {
+                    ts->SetHardTarget(obj);
+                }
+                catch (Exception ex)
+                {
+                    log.Debug("[TreasureLedger] 切目标失败：{Msg}", ex.Message);
+                    pendingShare = null;
+                    return;
+                }
+
+                shareStage = 1;
+                break;
+
+            case 1:
+                // ② 发指令
+                var name = MarkCommandName(mark);
+                if (name.Length == 0)
+                {
+                    pendingShare = null;
+                    shareStage = 0;
+                    return;
+                }
+
+                var cmd = $"/mk {name}";
+                var ok = commandExecutor?.Execute(cmd) ?? false;
+
+                MarkCount++;
+                LastResult = ok
+                    ? $"标记 {mark} → {id:X}（小队播报）"
+                    : $"小队标记执行失败：{commandExecutor?.LastResult}";
+                log.Debug("[TreasureLedger] {Result}", LastResult);
+
+                shareStage = 2;
+                break;
+
+            case 2:
+                // ③ 恢复原目标
+                var ts2 = TargetSystem.Instance();
+                if (ts2 is not null)
+                {
+                    try
+                    {
+                        // previousTarget 为 0 表示原本没有目标 —— 直接清空
+                        if (previousTarget == 0)
+                        {
+                            ts2->Target = null;
+                            ts2->TargetObjectId = 0;
+                        }
+                        else
+                        {
+                            var prev = FindObjectById(previousTarget);
+                            if (prev is not null) ts2->SetHardTarget(prev);
+                        }
+                    }
+                    catch { }
+                }
+
+                pendingShare = null;
+                shareStage = 0;
+                break;
+        }
+    }
+
+    private int shareStage;
+    private GameObjectId previousTarget;
+
+    /// <summary>ObjectMark → /mk 的标记名。</summary>
+    private static string MarkCommandName(ObjectMark mark) => mark switch
+    {
+        ObjectMark.Attack1 => "attack1",
+        ObjectMark.Attack2 => "attack2",
+        ObjectMark.Attack3 => "attack3",
+        ObjectMark.Attack4 => "attack4",
+        ObjectMark.Attack5 => "attack5",
+        ObjectMark.Attack6 => "attack6",
+        ObjectMark.Attack7 => "attack7",
+        ObjectMark.Attack8 => "attack8",
+        _ => string.Empty,
+    };
 
     /// <summary>清除某个头顶标记。</summary>
     public bool ClearObjectMark(ObjectMark mark)

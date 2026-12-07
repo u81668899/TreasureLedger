@@ -155,7 +155,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
         mobTracker = new MobTracker(log, objectTable);
         mobTracker.MobAppeared += OnMobAppeared;
-        markerService = new MarkerService(log);
+        markerService = new MarkerService(log, commandExecutor);
         treasureMapMarker = new TreasureMapMarker(log, sigScanner, gameGui, data, gameInterop);
 
         treasureParty = new TreasurePartyDetector(log, partyList);
@@ -720,6 +720,9 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
             // 宝图自动定位开关
             TickTreasureMap();
+
+            // 小队标记的发送流程（切目标 → /mk → 恢复）
+            markerService.Tick();
 
             // ── 自动投掷 ──
             TickAutoRoll();
