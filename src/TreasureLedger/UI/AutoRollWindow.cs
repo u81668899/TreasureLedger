@@ -301,16 +301,23 @@ public sealed class AutoRollWindow
         // 名单表格
         if (cfg.ItemPolicies.Count == 0)
         {
-            ImGui.TextDisabled("名单为空。可点上方「批量补充」一键补入内置清单。");
+            ImGui.TextDisabled("名单为空。名单是例外表，不填也能正常 roll。");
             return;
         }
 
+        // ⚠️ 不要给表格限高、也不要 ScrollY。
+        //
+        // 之前是 BeginTable(..., new Vector2(0, 240)) + ScrollY，
+        // 结果表格自己有滚动条、外层窗口也有滚动条 —— 内外两层，
+        // 滚轮经常滚错地方，很难用。
+        //
+        // 现在表格高度由内容决定，只保留表头冻结，
+        // 滚动统一交给外层窗口。
         var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg
-                    | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp;
+                    | ImGuiTableFlags.SizingStretchProp;
 
-        if (!ImGui.BeginTable("tl-autoroll", 4, flags, new Vector2(0, 240))) return;
+        if (!ImGui.BeginTable("tl-autoroll", 4, flags)) return;
 
-        ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("物品", ImGuiTableColumnFlags.WidthStretch, 2f);
         ImGui.TableSetupColumn("ID", ImGuiTableColumnFlags.WidthFixed, 70);
         ImGui.TableSetupColumn("投掷方式", ImGuiTableColumnFlags.WidthFixed, 110);
@@ -367,7 +374,7 @@ public sealed class AutoRollWindow
     /// </summary>
     private void DrawBulkAdd(AutoRollConfig cfg)
     {
-        if (ImGui.CollapsingHeader($"批量补充名单（内置 {RollItemCatalog.Count} 件）###bulkadd"))
+        if (ImGui.CollapsingHeader($"名单工具###bulkadd"))
         {
             UiKit.Hint(
                 "名单是**例外表**：不在名单里的东西挖宝时也会自动 roll（按默认策略）。\n"
@@ -381,7 +388,7 @@ public sealed class AutoRollWindow
             var missingBuiltin = RollItemCatalog.All.Count(x => !cfg.ItemPolicies.ContainsKey(x.ItemId));
             if (missingBuiltin > 0)
             {
-                if (ImGui.Button($"加入宝库常见投掷物品（缺 {missingBuiltin} 件）##mergebuiltin"))
+                if (ImGui.Button($"加入常见物品（缺 {missingBuiltin} 件）##mergebuiltin"))
                 {
                     var n = cfg.MergeBuiltinRollItems();
                     saveConfig();
@@ -441,15 +448,37 @@ public sealed class AutoRollWindow
             }
 
             ImGui.SameLine();
-            // 只清内置项，保留用户自己加的 —— 避免手滑把辛苦挑的东西一起删了
-            var builtinCount = cfg.ItemPolicies.Keys.Count(RollItemCatalog.Contains);
-            if (ImGui.Button($"清除内置项（{builtinCount} 件）##clearbuiltin"))
+            // 清理老版本自动塞进来的遗留项。
+            //
+            // v4 之前，插件会把「宝库常见投掷物品」自动合并进名单，
+            // 包括风尚布、私语羊毛、各种布、乐谱……二十多件。
+            // 现在语义改了：挖宝时本来就全 roll，名单只该放例外。
+            // 那些遗留项如果都标着「跟默认」，留着纯属噪音。
+            var legacyIds = new uint[]
             {
-                foreach (var id in cfg.ItemPolicies.Keys.Where(RollItemCatalog.Contains).ToList())
-                    cfg.ItemPolicies.Remove(id);
-                saveConfig();
-                onDataChanged();
-                lastBulkMessage = $"已清除 {builtinCount} 件内置项";
+                23375, 24336, 24804, 24002, 21060, 23897, 24527, 24903,
+                22414, 22463, 22493, 23377, 24254, 21205, 21206,
+                24337, 24338, 24339, 24901, 24902, 22476,
+            };
+
+            // 只清「跟默认」的遗留项，用户改成需求/放弃的保留
+            var removable = legacyIds
+                .Where(id => cfg.ItemPolicies.TryGetValue(id, out var p) && p == RollPolicy.Default)
+                .ToList();
+
+            if (removable.Count > 0)
+            {
+                if (ImGui.Button($"清理遗留默认项（{removable.Count} 件）##clearlegacy"))
+                {
+                    foreach (var id in removable)
+                        cfg.ItemPolicies.Remove(id);
+                    saveConfig();
+                    onDataChanged();
+                    lastBulkMessage = $"已清理 {removable.Count} 件遗留项（改成需求/放弃的已保留）";
+                }
+
+                ImGui.SameLine();
+                ImGui.TextColored(UiKit.TextMuted, "旧版本自动加进来的，现在不需要了");
             }
 
             ImGui.SameLine();

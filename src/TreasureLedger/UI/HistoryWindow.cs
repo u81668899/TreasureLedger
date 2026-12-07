@@ -191,11 +191,12 @@ public sealed class HistoryWindow
 
     private void DrawRunTable(List<RunRecord> records)
     {
+        // 不限高、不 ScrollY：滚动交给外层窗口，避免内外两个滚动条
         var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg
-                    | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp;
+                    | ImGuiTableFlags.SizingStretchProp;
 
         var cols = showItemDetail ? 6 : 5;
-        if (!ImGui.BeginTable("tl-runs", cols, flags, new Vector2(0, 400))) return;
+        if (!ImGui.BeginTable("tl-runs", cols, flags)) return;
 
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("时间", ImGuiTableColumnFlags.WidthFixed, 110);
@@ -247,10 +248,11 @@ public sealed class HistoryWindow
     {
         var rows = byWeek ? store.AggregateByWeek(records) : store.AggregateByDay(records);
 
+        // 同样不限高，滚动交给外层窗口
         var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg
-                    | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp;
+                    | ImGuiTableFlags.SizingStretchProp;
 
-        if (!ImGui.BeginTable("tl-agg", 6, flags, new Vector2(0, 400))) return;
+        if (!ImGui.BeginTable("tl-agg", 6, flags)) return;
 
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("时间", ImGuiTableColumnFlags.WidthFixed, 100);

@@ -454,6 +454,17 @@ public static class UiKit
         return changed;
     }
 
+    /// <summary>
+    /// 物品列表容器。
+    ///
+    /// ⚠️ 不套 BeginChild —— 嵌套滚动是「内外两个滚动条」的根源。
+    /// 内容直接排在页面里，滚动统一由外层窗口负责，
+    /// 滚轮在哪都只滚一个东西，不会滚错层。
+    /// </summary>
+    public static void BeginItemList(string id) => ImGui.Spacing();
+
+    public static void EndItemList() => ImGui.Spacing();
+
     /// <summary>空状态提示：居中一行暗字。</summary>
     public static void Empty(string text)
     {

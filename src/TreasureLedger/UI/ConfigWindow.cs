@@ -473,7 +473,11 @@ public sealed class ConfigWindow
         ImGui.Separator();
         ImGui.Spacing();
 
-        if (!ImGui.BeginChild("tl-items", new Vector2(0, -150), true)) return;
+        // ⚠️ 不给固定高度、不套带边框的子窗口滚动区。
+        // 之前是 BeginChild(0, -150) + 边框，结果是内层子窗口一个滚动条、
+        // 外层窗口一个滚动条，滚轮经常滚错地方。
+        // 现在列表直接排在页面里，滚动交给外层窗口统一处理。
+        UI.UiKit.BeginItemList("tl-items");
 
         // 内置物品，按分类
         // 注意：折叠面板的 ID 必须固定，所以用 ### 而不是 ##。
@@ -505,7 +509,7 @@ public sealed class ConfigWindow
             }
         }
 
-        ImGui.EndChild();
+        UI.UiKit.EndItemList();
 
         // 添加表单
         ImGui.Separator();

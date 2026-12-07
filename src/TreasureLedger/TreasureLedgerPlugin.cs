@@ -124,14 +124,20 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         history = new HistoryStore(log);
         recruit = new RecruitTracker(log, partyFinder);
 
-        // 把内置宝物库可投掷清单合并一次（老版本名单里只有手动加的几件，
-        // 宝库实际会出的风尚布、私语羊毛等根本不在名单里，导致自动投掷不生效）
+        // 不再自动往投掷名单里塞东西。
+        //
+        // 语义已纠正：挖宝场景内队列里所有东西都自动 roll，
+        // 名单只是例外表（指定需求/放弃）。所以默认名单应该是空的，
+        // 由用户自己决定要不要加什么。
+        //
+        // v4 之前自动合并进去的那些（风尚布、私语羊毛…）不自动删除 ——
+        // 保留用户可能手动改过的策略，只在 UI 上给个「清理」入口。
         if (config.AutoRoll.BuiltinRollMergedVersion < Loot.AutoRollConfig.BuiltinRollCatalogVersion)
         {
-            var added = config.AutoRoll.MergeBuiltinRollItems();
+            config.AutoRoll.BuiltinRollMergedVersion = Loot.AutoRollConfig.BuiltinRollCatalogVersion;
             config.Save(pluginInterface);
-            log.Information("[TreasureLedger] 已补入内置可投掷物品 {N} 件（清单 v{V}）",
-                added, Loot.AutoRollConfig.BuiltinRollCatalogVersion);
+            log.Information("[TreasureLedger] 投掷名单不再自动合并（清单 v{V}）",
+                Loot.AutoRollConfig.BuiltinRollCatalogVersion);
         }
 
         treasureContext = new TreasureContext(log);

@@ -10,47 +10,36 @@ namespace TreasureLedger.Loot;
 public sealed record RollItem(uint ItemId, string Name, string Source);
 
 /// <summary>
-/// 宝物库里会进投掷队列的物品清单。
+/// 名单的「常见物品库」—— 只提供候选，不自动加进名单。
 ///
 /// ══════════════════════════════════════════════════════════════
-/// 这份清单的定位（很重要，之前理解偏了）
+/// 定位变了（v0.1.0.173）
 ///
-/// 它是**自动 roll 的点名册**，不是统计清单。
-///   · 进了这份名单 → 在宝库/野外挖宝时自动投掷
-///   · 没进名单       → 完全不接管，平时打本打怪都不会被插手
+/// 之前这份清单被当成「必须点名的白名单」，塞了 20 多件，
+/// 还要在启动时自动合并进用户名单 —— 那是错的。
 ///
-/// 所以这份清单宁少勿多。之前塞了 20 件「通用材料」
-/// （萨维奈棉布、圣麻布、真麻布、各种斜纹布…），
-/// 那些是别的宝图才出的，运河/神殿根本见不到，
-/// 堆在名单里只会让人困惑「为什么多了这些」。
+/// 用户的真实需求：
+///   挖宝场景内，队列里所有要 roll 的东西**自动全 roll**；
+///   名单只是**例外表**，用来把重要的东西单独指定成需求/放弃。
 ///
-/// 现在只保留**实测确认会出的**，其余交给「补入本次见过的」按钮
-/// 按实际情况逐步长出来。
+/// 所以：
+///   · 名单默认应该是**空的**（或者只留用户自己加的那几件）
+///   · 这份清单只是「候选池」，用户想挑时点一下加入
+///   · 不再自动合并进名单
+///
+/// 保留下来的唯一一件：黄金大河狸（G12 稀有，用户明确要留）。
 /// ══════════════════════════════════════════════════════════════
 /// </summary>
 public static class RollItemCatalog
 {
     /// <summary>
-    /// 宝库可投掷物品。
-    /// Source 标注来源，方便以后按宝库版本裁剪。
+    /// 常见可投掷物品的候选池。
+    /// 只在用户点「加入」时才进名单，不自动生效。
     /// </summary>
     public static readonly IReadOnlyList<RollItem> All = new[]
     {
-        // ── 运河宝物库神殿 / 运河深层 ──
-        // 2026-12-04 实测：这几件是真正在 roll 队列里反复出现的
-        new RollItem(23375, "风尚布",     "运河神殿/深层"),
-        new RollItem(24336, "私语羊毛",   "运河神殿/深层"),
-        new RollItem(24804, "疏水棉布",   "运河神殿/深层"),
-        new RollItem(24002, "水豚幼崽",   "运河神殿/深层"),
-        new RollItem(21060, "象魔人偶",   "运河神殿/深层"),
-        new RollItem(23897, "小鸟浴池",   "运河神殿/深层"),
-        new RollItem(24527, "玩偶组合",   "运河神殿/深层"),
-        new RollItem(24903, "小刺猬",     "运河神殿/深层"),
-
-        // ── 2026-12-07 实测：宝库里会进 roll 队列的乐谱 ──
-        // 之前漏了这类 —— 乐谱不在 68 件记账白名单里，
-        // 但它在 roll 队列里，能不能拿到全看 roll。
-        new RollItem(22476, "管弦乐琴乐谱：母以子贵", "运河神殿/深层"),
+        // 用户明确要留的一件
+        new RollItem(32858, "黄金大河狸", "G12 稀有"),
     };
 
     private static readonly Dictionary<uint, RollItem> ById =
@@ -58,8 +47,17 @@ public static class RollItemCatalog
 
     private static readonly HashSet<uint> IdSet = ById.Keys.ToHashSet();
 
-    /// <summary>清单版本号。增删条目时 +1，老用户会再合并一次。</summary>
-    public const int Version = 3;
+    /// <summary>清单版本号。</summary>
+    public const int Version = 4;
+
+    /// <summary>
+    /// 是否还需要做一次性迁移。
+    ///
+    /// v4 起不再自动往名单里塞东西 ——
+    /// 老版本塞进去的那些（风尚布、私语羊毛…）需要用户自己决定留不留。
+    /// 这个标记只用来判断「要不要提示用户清理」，不做自动删除。
+    /// </summary>
+    public const bool AutoMergeEnabled = false;
 
     public static bool Contains(uint itemId) => IdSet.Contains(itemId);
 

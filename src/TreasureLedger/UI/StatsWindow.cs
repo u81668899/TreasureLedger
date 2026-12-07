@@ -278,14 +278,12 @@ public sealed class StatsWindow
 
         ImGui.Spacing();
 
+        // 不限高、不 ScrollY：滚动交给外层窗口，避免内外两个滚动条
         var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg
-                    | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp
+                    | ImGuiTableFlags.SizingStretchProp
                     | ImGuiTableFlags.Sortable;
 
-        // 固定高度，不用 (0,0) —— 那会吃掉剩余空间把标签栏挤出可视区
-        if (!ImGui.BeginTable("tl-loot", 5, flags, new Vector2(0, 360))) return;
-
-        ImGui.TableSetupScrollFreeze(0, 1);
+        if (!ImGui.BeginTable("tl-loot", 5, flags)) return;
         ImGui.TableSetupColumn("物品", ImGuiTableColumnFlags.WidthStretch, 3f);
         ImGui.TableSetupColumn("数量", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 60);
         ImGui.TableSetupColumn("小怪", ImGuiTableColumnFlags.WidthFixed, 50);
