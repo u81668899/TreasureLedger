@@ -146,7 +146,8 @@ public sealed class MobWindow
 
         ImGui.SameLine();
         if (UiKit.ButtonWithTip("指令标记我（攻击2）",
-                "用游戏自带的 /mk 指令标记自己。\n如果这条能让队友看到，说明共享是可行的。"))
+                "执行 /mk attack2 <me>，走游戏自己的指令系统。\n"
+                + "如果这条能让队友看到，说明共享是可行的。"))
         {
             ExecuteMarkCommand("attack2");
         }
@@ -164,8 +165,18 @@ public sealed class MobWindow
 
     private string lastMarkTest = string.Empty;
 
-    /// <summary>用游戏 /mk 指令标记自己，验证能否共享给队友。</summary>
-    private void ExecuteMarkCommand(string markName)
+    /// <summary>
+    /// 用游戏 /mk 指令标记自己，验证能否共享给队友。
+    ///
+    /// ⚠️ 目标参数不能用角色名 —— 游戏会报
+    /// 「N 号指定的目标名不正确」。
+    /// /mk 只认这几种目标写法：
+    ///   &lt;me&gt;   自己
+    ///   &lt;t&gt;    当前目标
+    ///   &lt;2&gt;    队员 2
+    /// 所以这里固定用 &lt;me&gt;。
+    /// </summary>
+    private void ExecuteMarkCommand(string markName, string target = "<me>")
     {
         if (commandExecutor is null)
         {
@@ -173,16 +184,7 @@ public sealed class MobWindow
             return;
         }
 
-        var me = objectTable.LocalPlayer;
-        if (me is null)
-        {
-            lastMarkTest = "读不到自己的角色";
-            return;
-        }
-
-        // /mk <标记名> <目标名>
-        // 用名字定位，比 <me> 更可靠（<me> 在某些场景解析不到）
-        var cmd = $"/mk {markName} {me.Name.TextValue}";
+        var cmd = $"/mk {markName} {target}";
         var ok = commandExecutor.Execute(cmd);
 
         lastMarkTest = ok ? $"已执行：{cmd}" : $"执行失败：{commandExecutor.LastResult}";
