@@ -60,6 +60,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     private readonly AddonDumper addonDumper;
     private readonly MobTracker mobTracker;
     private readonly MarkerService markerService;
+    private readonly TreasureMapMarker treasureMapMarker;
     private readonly TeleportConfirm teleportConfirm;
     private readonly TreasurePartyDetector treasureParty;
 
@@ -72,6 +73,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     private readonly TeleportWindow teleportPage;
     private readonly DebugWindow debugPage;
     private readonly AutomationPage automationPage;
+    private readonly TreasureMapPanel treasureMapPanel;
     private readonly MarkTeleportPage markTeleportPage;
     private readonly StatsWindow statsPage;
     private readonly TabbedWindow statsWindow;
@@ -101,7 +103,8 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         IAddonLifecycle addonLifecycle,
         IPartyList partyList,
         IGameGui gameGui,
-        ICondition condition)
+        ICondition condition,
+        IGameInteropProvider gameInterop)
     {
         this.pluginInterface = pluginInterface;
         this.chat = chat;
@@ -152,6 +155,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         mobTracker = new MobTracker(log, objectTable);
         mobTracker.MobAppeared += OnMobAppeared;
         markerService = new MarkerService(log);
+        treasureMapMarker = new TreasureMapMarker(log, sigScanner, gameGui, data, gameInterop);
 
         treasureParty = new TreasurePartyDetector(log, partyList);
         teleportConfirm = new TeleportConfirm(log, addonLifecycle, gameGui);
@@ -207,7 +211,8 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         debugPage = new DebugWindow(addonDumper, commandExecutor, dutyExiter);
 
         // 页内再分一层的组合页（学 DR/BMR 的左侧目录）
-        automationPage = new AutomationPage(autoRollWindow, autoExitPage);
+        treasureMapPanel = new TreasureMapPanel(config, treasureMapMarker, SaveConfig);
+        automationPage = new AutomationPage(autoRollWindow, autoExitPage, treasureMapPanel);
         markTeleportPage = new MarkTeleportPage(mobPage, teleportPage);
 
         // ── 统计窗口（/tl）──
@@ -333,6 +338,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         teleportConfirm.Confirmed -= OnTeleportConfirmed;
         teleportConfirm.Dispose();
         mobTracker.Dispose();
+        treasureMapMarker.Dispose();
 
         capture.LootReceived -= OnLoot;
         capture.RollNotified -= OnRollNotified;
@@ -516,8 +522,7 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
         try
         {
             markerService.InCombat =
-                condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat];
-        }
+                condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat];        }
         catch { }
 
         markerService.PlaceFieldMarkers(points, config.Marks.ShrineWaymarksLocalOnly);
@@ -559,6 +564,12 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
     }
 
     /// <summary>同步传送确认的启用状态，并推进确认框处理。</summary>
+    /// <summary>同步宝图自动定位的开关（每 200ms 一次足够）。</summary>
+    private void TickTreasureMap()
+    {
+        treasureMapMarker.Enabled = config.TreasureMap.Enabled;
+    }
+
     private void TickTeleport()
     {
         var cfg = config.Teleport;
@@ -647,6 +658,9 @@ public sealed class TreasureLedgerPlugin : IDalamudPlugin
 
             // 传送自动确认的启用状态
             TickTeleport();
+
+            // 宝图自动定位开关
+            TickTreasureMap();
 
             // ── 自动投掷 ──
             TickAutoRoll();

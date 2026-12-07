@@ -100,6 +100,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>传送提醒与自动确认配置。</summary>
     public Teleport.TeleportConfig Teleport { get; set; } = new();
 
+    /// <summary>宝图自动定位配置。</summary>
+    public Maps.TreasureMapConfig TreasureMap { get; set; } = new();
+
     /// <summary>这件物品是否纳入统计。</summary>
     public bool IsItemEnabled(uint itemId) => !DisabledItemIds.Contains(itemId);
 

@@ -20,20 +20,23 @@ public sealed class AutomationPage
 {
     private readonly AutoRollWindow roll;
     private readonly AutoExitWindow exit;
+    private readonly TreasureMapPanel mapPanel;
 
     private int current = 0;
 
-    private static readonly string[] Sections = { "自动投掷", "自动退出" };
+    private static readonly string[] Sections = { "自动投掷", "自动退出", "宝图定位" };
     private static readonly string[] Hints =
     {
         "宝库里自动点需求 / 贪婪 / 放弃",
         "宝库清空后自动离开副本",
+        "解读宝图后自动把地图定位到挖掘点",
     };
 
-    public AutomationPage(AutoRollWindow roll, AutoExitWindow exit)
+    public AutomationPage(AutoRollWindow roll, AutoExitWindow exit, TreasureMapPanel mapPanel)
     {
         this.roll = roll;
         this.exit = exit;
+        this.mapPanel = mapPanel;
     }
 
     public void Draw()
@@ -63,6 +66,7 @@ public sealed class AutomationPage
             {
                 case 0: roll.Draw(); break;
                 case 1: exit.Draw(); break;
+                case 2: mapPanel.Draw(); break;
             }
         });
 
